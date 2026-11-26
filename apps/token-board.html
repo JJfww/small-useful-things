@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Token Board</title>
+<style>
+:root{--ink:#1F2A4D;--bg:#FFF7EA;--teal:#14A098;--coral:#FF6B5B;--sun:#FFC23D;--muted:#7a819c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow:hidden}
+#app{height:100vh;display:flex;flex-direction:column;position:relative}
+.e{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}
+h1,h2{font-family:"Arial Rounded MT Bold","Avenir Next",sans-serif}
+.btn{background:var(--ink);color:#fff;font-weight:700;font-size:26px;padding:16px 34px;border-radius:999px}
+.btn.go{background:var(--teal);font-size:34px;padding:20px 60px}
+.btn.ghost{background:#EEF0F6;color:var(--ink)}
+.setup{padding:26px 36px;display:flex;flex-direction:column;height:100%}
+.setup h2{font-size:38px;margin:4px 0 16px}
+.rewards{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-bottom:26px}
+.rw{background:#fff;border-radius:24px;padding:14px 6px;text-align:center;border:6px solid transparent;box-shadow:0 6px 0 rgba(31,42,77,.07);transition:transform .3s cubic-bezier(.3,1.5,.5,1)}
+.rw .pic{font-size:76px;line-height:1.1}.rw .w{font-size:24px;font-weight:700}
+.rw.sel{border-color:var(--teal);transform:scale(1.05);background:#E9F8F5}
+.counts{display:flex;gap:14px;margin-bottom:24px}
+.ct{width:84px;height:84px;border-radius:22px;background:#fff;font-size:38px;font-weight:800;box-shadow:0 6px 0 rgba(31,42,77,.07);border:6px solid transparent}
+.ct.sel{border-color:var(--teal);background:#E9F8F5}
+.foot{margin-top:auto;display:flex;justify-content:flex-end}
+.board{display:flex;flex-direction:column;align-items:center;height:100%;padding:24px 36px}
+.goal{display:flex;align-items:center;gap:24px;background:#fff;border-radius:30px;padding:16px 40px;box-shadow:0 6px 0 rgba(31,42,77,.07)}
+.goal .lbl{font-size:24px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.goal .pic{font-size:96px}.goal .w{font-size:44px;font-weight:800}
+.tokens{flex:1;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:28px;max-width:1000px}
+.tk{width:var(--tk,170px);height:var(--tk,170px);border-radius:50%;background:#fff;border:8px dashed #cfd3e1;display:flex;align-items:center;justify-content:center;font-size:calc(var(--tk,170px) * .62)}
+.tk.on{border:8px solid var(--sun);background:#FFF3D1}
+.tk .star{display:inline-block}
+.tk .star.pop{animation:starpop .55s cubic-bezier(.3,1.7,.5,1) both}
+.bar{display:flex;gap:16px;align-items:center;width:100%;justify-content:space-between}
+.left{font-size:30px;font-weight:700;color:var(--muted)}
+.party{position:absolute;inset:0;background:rgba(255,247,234,.94);display:flex;flex-direction:column;align-items:center;justify-content:center;animation:fade .3s both;overflow:hidden}
+.party h1{font-size:84px;animation:rise .5s .2s both}
+.party .big{font-size:230px;line-height:1.1;animation:bounce 1s .1s cubic-bezier(.3,1.6,.5,1) both}
+.party .time{font-size:44px;font-weight:800;margin:6px 0 30px;animation:rise .5s .4s both}
+.party .btn{animation:rise .5s .6s both}
+.cf{position:absolute;top:-40px;width:18px;height:30px;border-radius:5px;animation:fall linear both}
+@keyframes starpop{0%{transform:scale(0) rotate(-90deg)}100%{transform:none}}
+@keyframes fade{from{opacity:0}}
+@keyframes rise{from{opacity:0;transform:translateY(40px)}to{opacity:1;transform:none}}
+@keyframes bounce{0%{transform:scale(0)}100%{transform:scale(1)}}
+@keyframes fall{to{transform:translateY(860px) rotate(720deg)}}
+@media (max-width:760px){.rewards{grid-template-columns:repeat(2,1fr)}.counts{flex-wrap:wrap}.ct{width:64px;height:64px;font-size:28px}}
+</style></head>
+<body><div id="app"></div>
+<script>
+const VIDEO = new URLSearchParams(location.search).has('video');
+const REWARDS=[['🧱','Blocks'],['📱','Tablet time'],['🎨','Drawing'],['🏃','Movement break'],['📚','Book time'],['🎵','Music'],['🫧','Bubbles'],['🧸','Toy time']];
+const DEFAULT={screen:'setup',reward:-1,count:3,earned:0};
+const KEY='token-board-v1';
+let S,last;
+function load(){ if(VIDEO) return null; try{ return JSON.parse(localStorage.getItem(KEY)); }catch(e){ return null; } }
+function save(){ if(VIDEO) return; try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+function setState(s){ const j=JSON.stringify(s); if(j===last) return; const prev=S; last=j; S=JSON.parse(j); render(prev); save(); }
+window.setState=setState;
+
+// sound (interactive use only)
+let AC; function tone(freqs,step=.12,len=.5){ if(VIDEO) return; try{ AC=AC||new (window.AudioContext||window.webkitAudioContext)(); freqs.forEach((f,i)=>{ const o=AC.createOscillator(),g=AC.createGain(),t=AC.currentTime+i*step; o.frequency.value=f; o.type='sine'; g.gain.setValueAtTime(.0001,t); g.gain.exponentialRampToValueAtTime(.25,t+.02); g.gain.exponentialRampToValueAtTime(.0001,t+len); o.connect(g).connect(AC.destination); o.start(t); o.stop(t+len); }); }catch(e){} }
+
+function confetti(){ // deterministic pseudo-random so every celebration looks the same
+  let x=7, r=()=>(x=(x*9301+49297)%233280)/233280; const cols=['#FF6B5B','#FFC23D','#14A098','#5AA9FF','#9B7BFF'];
+  return Array.from({length:60},(_,i)=>`<span class="cf" style="left:${r()*100}%;background:${cols[i%5]};animation-duration:${1.8+r()*1.6}s;animation-delay:${r()*0.9}s"></span>`).join('');
+}
+function render(prev){
+  const app=document.getElementById('app');
+  if(S.screen==='setup'){
+    app.innerHTML=`<div class="setup"><h2>I am working for…</h2>
+      <div class="rewards">${REWARDS.map(([e,w],i)=>`<button class="rw ${S.reward===i?'sel':''}" id="rw-${i}" data-act="reward" data-i="${i}"><div class="pic e">${e}</div><div class="w">${w}</div></button>`).join('')}</div>
+      <h2>How many tokens?</h2>
+      <div class="counts">${[3,4,5,6,7,8,9,10].map(n=>`<button class="ct ${S.count===n?'sel':''}" id="ct-${n}" data-act="count" data-n="${n}">${n}</button>`).join('')}</div>
+      <div class="foot"><button class="btn go" id="start" data-act="start">Start ▶</button></div></div>`;
+    return;
+  }
+  const [re,rw]=REWARDS[Math.max(0,S.reward)];
+  const size=S.count<=5?190:S.count<=8?150:130;
+  const justEarned = prev && prev.screen==='board' && S.earned>prev.earned;
+  const toks=Array.from({length:S.count},(_,i)=>{ const on=i<S.earned; return `<button class="tk ${on?'on':''}" id="tk-${i}" data-act="token" data-i="${i}">${on?`<span class="star e ${justEarned&&i===S.earned-1?'pop':''}">⭐</span>`:''}</button>`; }).join('');
+  const full=S.earned>=S.count;
+  app.innerHTML=`<div class="board" style="--tk:${size}px">
+    <div class="goal"><span class="lbl">I am working for</span><span class="pic e">${re}</span><span class="w">${rw}</span></div>
+    <div class="tokens">${toks}</div>
+    <div class="bar"><button class="btn ghost" id="change" data-act="setup">⚙️ Change</button><span class="left">${full?'Board full!':`${S.count-S.earned} more to go`}</span><button class="btn ghost" id="reset" data-act="reset">↺ Start over</button></div></div>
+    ${full?`<div class="party">${confetti()}<div class="big e">${re}</div><h1>You did it!</h1><div class="time">Time for: ${rw}</div><button class="btn go" id="again" data-act="reset">↺ Start over</button></div>`:''}`;
+}
+document.addEventListener('click',ev=>{
+  const el=ev.target.closest('[data-act]'); if(!el) return;
+  const a=el.dataset.act, s={...S};
+  if(a==='reward') s.reward=+el.dataset.i;
+  else if(a==='count') s.count=+el.dataset.n;
+  else if(a==='start'){ if(s.reward<0) s.reward=0; s.screen='board'; s.earned=0; }
+  else if(a==='token'){ const i=+el.dataset.i; if(i<s.earned && i===s.earned-1) s.earned--; else if(s.earned<s.count){ s.earned++; s.earned>=s.count? tone([523,659,784,1047]) : tone([660,990],.08,.3); } }
+  else if(a==='reset') s.earned=0;
+  else if(a==='setup') s.screen='setup';
+  else return;
+  setState(s);
+});
+if(!VIDEO) setState(load()||DEFAULT);
+</script></body></html>

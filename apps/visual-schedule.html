@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Visual Schedule</title>
+<style>
+:root{--ink:#1F2A4D;--bg:#FFF7EA;--now:#14A098;--coral:#FF6B5B;--sun:#FFC23D;--muted:#7a819c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased}
+#app{display:flex;flex-direction:column;height:100vh;padding-bottom:22px}
+.e{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}
+header{display:flex;align-items:center;justify-content:space-between;padding:22px 30px 14px}
+h1{font-family:"Arial Rounded MT Bold","Avenir Next",sans-serif;font-size:42px}
+.btn{background:var(--ink);color:#fff;font-weight:700;font-size:24px;padding:14px 28px;border-radius:999px}
+.btn.alt{background:var(--now)}
+.grid{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;gap:22px;padding:14px 30px 20px;min-height:0}
+.card{position:relative;background:#fff;border-radius:26px;padding:14px 10px 14px;text-align:center;box-shadow:0 6px 0 rgba(31,42,77,.08);border:6px solid transparent;transition:transform .35s cubic-bezier(.3,1.5,.5,1),box-shadow .3s;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:150px}
+.card .pic{font-size:var(--pic,120px);line-height:1.1;transition:opacity .3s}
+.card .word{font-size:var(--word,32px);font-weight:700;margin-top:4px;transition:opacity .3s}
+.card .num{position:absolute;top:8px;left:14px;font-size:19px;font-weight:800;color:#a3a9bf}
+.card.now{border-color:var(--now);transform:scale(1.045);box-shadow:0 12px 26px rgba(20,160,152,.28)}
+.card.now .tagnow{position:absolute;top:-17px;right:14px;background:var(--now);color:#fff;font-weight:800;font-size:18px;padding:4px 13px;border-radius:999px;letter-spacing:.08em}
+.tagnow.anim{animation:pop .4s cubic-bezier(.3,1.6,.5,1) both}
+.card.done .pic,.card.done .word{opacity:.28}
+.check{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:100px;color:var(--now);font-weight:900;pointer-events:none}
+.check.anim{animation:pop .45s cubic-bezier(.3,1.6,.5,1) both}
+.ctrls{display:flex;justify-content:center;gap:8px;margin-top:8px}
+.ctrls button{width:58px;height:46px;border-radius:14px;background:#EEF0F6;font-size:24px;font-weight:800}
+.ctrls button.del{background:#FFE3E0}
+.add{border:5px dashed #c6cbdb;background:transparent;box-shadow:none;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--muted);font-weight:800;font-size:26px}
+.add .plus{font-size:64px;line-height:1}
+.strip{margin:6px 30px 0;background:#fff;border-radius:26px;padding:16px 30px;display:flex;align-items:center;gap:18px;font-size:38px;font-weight:700;box-shadow:0 6px 0 rgba(31,42,77,.06)}
+.strip .lbl{font-size:20px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.strip .now{color:var(--now)} .strip .arrow{color:#c6cbdb;margin:0 6px}
+.strip .big{font-size:60px}
+.modal{position:fixed;inset:0;background:rgba(31,42,77,.45);display:flex;align-items:center;justify-content:center}
+.modal.anim{animation:fade .25s both}.modal.anim .sheet{animation:pop .35s cubic-bezier(.3,1.4,.5,1) both}
+.sheet{background:#fff;border-radius:32px;padding:30px 34px;width:820px}
+.sheet h2{font-family:"Arial Rounded MT Bold",sans-serif;font-size:34px;margin-bottom:16px}
+.picks{display:grid;grid-template-columns:repeat(10,1fr);gap:8px;margin-bottom:20px}
+.picks button{font-size:44px;padding:6px 0;border-radius:14px;border:4px solid transparent;background:#F6F4EF}
+.picks button.sel{border-color:var(--now);background:#E3F6F2}
+.row{display:flex;gap:14px;align-items:center}
+.input{flex:1;font:inherit;font-size:32px;font-weight:700;padding:14px 20px;border-radius:16px;border:4px solid #dfe2ec;min-height:66px;display:flex;align-items:center}
+.input:focus{outline:none;border-color:var(--now)}
+.caret{display:inline-block;width:3px;height:34px;background:var(--ink);margin-left:2px;animation:blink 1s steps(1) infinite}
+.preview{font-size:56px}
+.empty{padding:60px;text-align:center;font-size:28px;color:var(--muted)}
+@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes fade{from{opacity:0}}
+@keyframes blink{50%{opacity:0}}
+@media (max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}.picks{grid-template-columns:repeat(5,1fr)}.sheet{width:94vw}h1{font-size:32px}}
+@media print{header .btn,.strip{display:none}}
+</style></head>
+<body><div id="app"></div>
+<script>
+const VIDEO = new URLSearchParams(location.search).has('video');
+const PICS = ['👋','📖','✏️','🔢','🍎','🛝','🎨','🎵','🍽️','🚌','🧘','💻','🔬','🧩','🏃','📚','🚻','🧹','🗣️','🎲'];
+const DEFAULT = {items:[['👋','Morning Meeting'],['📖','Reading'],['🍎','Snack'],['🛝','Recess'],['🔢','Math'],['🎨','Art'],['🍽️','Lunch'],['🚌','Go Home']].map(([e,w])=>({e,w,done:false})),edit:false,add:null};
+const KEY='visual-schedule-v1';
+let S, last, prevDone=new Set(), prevNow=null, prevModal=false;
+function load(){ if(VIDEO) return null; try{ return JSON.parse(localStorage.getItem(KEY)); }catch(e){ return null; } }
+function save(){ if(VIDEO) return; try{ localStorage.setItem(KEY, JSON.stringify({...S, add:null})); }catch(e){} }
+function setState(s){ const j=JSON.stringify(s); if(j===last) return; last=j; S=JSON.parse(j); render(); save(); }
+window.setState=setState;
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+
+function render(){
+  const nowIdx = S.edit ? -1 : S.items.findIndex(x=>!x.done);
+  const nowKey = nowIdx>=0 ? S.items[nowIdx].w : null, nowAnim = nowKey!==prevNow; prevNow = nowKey;
+  const doneNow = new Set(S.items.filter(x=>x.done).map(x=>x.w)), oldDone = prevDone; prevDone = doneNow;
+  const modalAnim = !!S.add && !prevModal; prevModal = !!S.add;
+  const cards = S.items.map((x,i)=>`
+    <div class="card ${i===nowIdx?'now':''} ${x.done&&!S.edit?'done':''}" id="card-${i}" data-act="toggle" data-i="${i}">
+      <span class="num">${i+1}</span>${i===nowIdx?`<span class="tagnow ${nowAnim?'anim':''}">NOW</span>`:''}
+      <div class="pic e">${x.e}</div><div class="word">${esc(x.w)}</div>
+      ${x.done&&!S.edit?`<div class="check ${oldDone.has(x.w)?'':'anim'}">✓</div>`:''}
+      ${S.edit?`<div class="ctrls"><button id="mv-l-${i}" data-act="left" data-i="${i}" aria-label="Move earlier">◀</button><button id="mv-r-${i}" data-act="right" data-i="${i}" aria-label="Move later">▶</button><button class="del" id="del-${i}" data-act="del" data-i="${i}" aria-label="Remove">✕</button></div>`:''}
+    </div>`).join('');
+  const addCard = S.edit?`<button class="card add" id="add-card" data-act="openadd"><span class="plus">+</span>Add</button>`:'';
+  const now = S.items[nowIdx], next = S.items.slice(nowIdx+1).find(x=>!x.done);
+  const strip = S.edit ? '' : (now ? `<div class="strip"><span class="lbl">Now</span><span class="big e">${now.e}</span><span class="now">${esc(now.w)}</span>${next?`<span class="arrow">➜</span><span class="lbl">Next</span><span class="big e">${next.e}</span><span>${esc(next.w)}</span>`:''}</div>`
+    : `<div class="strip"><span class="big e">🎉</span><span class="now">All done for today!</span><button class="btn" style="margin-left:auto" data-act="reset" id="btn-reset">Start a new day</button></div>`);
+  let modal='';
+  if(S.add){
+    modal = `<div class="modal ${modalAnim?'anim':''}"><div class="sheet"><h2>Add an activity</h2>
+      <div class="picks">${PICS.map((p,i)=>`<button class="e ${S.add.e===p?'sel':''}" id="pick-${i}" data-act="pick" data-p="${p}">${p}</button>`).join('')}</div>
+      <div class="row"><span class="preview e">${S.add.e||'❔'}</span>
+      ${VIDEO?`<div class="input" id="add-word">${esc(S.add.w)}<span class="caret"></span></div>`:`<input class="input" id="add-word" placeholder="Type the word" value="${esc(S.add.w)}" maxlength="22">`}
+      <button class="btn" data-act="closeadd" style="background:#EEF0F6;color:var(--ink)">Cancel</button><button class="btn alt" id="add-ok" data-act="addok">Add</button></div></div></div>`;
+  }
+  const n = S.items.length + (S.edit?1:0), rows = Math.ceil(n/4);
+  const root = document.getElementById('app');
+  root.style.setProperty('--pic', rows<=2 ? (S.edit?'96px':'124px') : '72px');
+  root.style.setProperty('--word', rows<=2 ? '32px' : '26px');
+  root.innerHTML = `<header><h1>Today's Schedule</h1>
+    <button class="btn ${S.edit?'alt':''}" id="btn-edit" data-act="edit">${S.edit?'✓ Done':'✏️ Edit'}</button></header>
+    <div class="grid">${cards}${addCard}</div>${S.items.length?strip:'<div class="empty">Tap ✏️ Edit to add activities.</div>'}${modal}`;
+  const inp=document.getElementById('add-word'); if(inp&&inp.tagName==='INPUT'){ inp.focus(); inp.setSelectionRange(inp.value.length,inp.value.length); }
+}
+
+document.addEventListener('click',ev=>{
+  const el=ev.target.closest('[data-act]'); if(!el) return;
+  const a=el.dataset.act, i=+el.dataset.i, s=JSON.parse(JSON.stringify(S));
+  if(a==='toggle'){ if(s.edit) return; s.items[i].done=!s.items[i].done; }
+  else if(a==='edit'){ s.edit=!s.edit; }
+  else if(a==='left'&&i>0){ [s.items[i-1],s.items[i]]=[s.items[i],s.items[i-1]]; ev.stopPropagation(); }
+  else if(a==='right'&&i<s.items.length-1){ [s.items[i+1],s.items[i]]=[s.items[i],s.items[i+1]]; ev.stopPropagation(); }
+  else if(a==='del'){ s.items.splice(i,1); ev.stopPropagation(); }
+  else if(a==='openadd'){ s.add={e:'',w:''}; }
+  else if(a==='closeadd'){ s.add=null; }
+  else if(a==='pick'){ s.add.e=el.dataset.p; const inp=document.getElementById('add-word'); if(inp&&inp.value!=null) s.add.w=inp.value; }
+  else if(a==='addok'){ const inp=document.getElementById('add-word'); const w=(inp&&inp.value!=null?inp.value:s.add.w).trim(); if(!w&&!s.add.e) return; s.items.push({e:s.add.e||'⭐',w:w||'Activity',done:false}); s.add=null; }
+  else if(a==='reset'){ s.items.forEach(x=>x.done=false); }
+  else return;
+  setState(s);
+});
+document.addEventListener('input',ev=>{ if(ev.target.id==='add-word'){ S.add.w=ev.target.value; last=JSON.stringify(S); } });
+document.addEventListener('keydown',ev=>{ if(ev.key==='Enter'&&S.add) document.getElementById('add-ok').click(); });
+if(!VIDEO) setState(load()||DEFAULT);
+</script></body></html>

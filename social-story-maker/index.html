@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Social Story Maker | Small Useful Things</title><meta name="description" content="Make your own social stories instead of buying them.">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
+</head><body>
+<header class="top"><a class="brand" href="../">✏️ Small Useful Things</a></header>
+<main><p class="back"><a href="../">← All freebies</a></p>
+      <h1>Social Story Maker</h1><p class="lead">Make your own social stories instead of buying them.</p>
+      <img class="hero-img" src="../img/social-story-maker.jpg" alt="">
+      <div class="get"><a class="btn" href="../apps/social-story.html">▶️ Open the free app</a><p class="sub">Tip: on a tablet, use your browser’s “Add to Home Screen” to open it like an app.</p></div>
+      <h2>The exact prompt</h2>
+      <p class="sub">Paste into any AI chat assistant, in order. Change the grade or topic to make it yours.</p>
+      <div class="prompt"><div class="pn">Prompt</div><p id="p0">Make a social story app. Include stories for a fire drill, a substitute teacher, and an assembly. Show one sentence and one big picture per page. Let me edit the words and print the story.</p><button type="button" data-copy="p0">Copy prompt</button></div></main>
+<footer><p>The apps run entirely in your browser. Nothing you type is sent anywhere, and nothing about students is collected.</p>
+<p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p></footer>
+<script>document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent='Copy prompt',2000);}));</script>
+</body></html>
