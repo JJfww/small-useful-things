@@ -13,6 +13,7 @@
       <p class="sub">Paste into any AI chat assistant, in order. Change the grade or topic to make it yours.</p>
       <div class="prompt"><div class="pn">Prompt</div><p id="p0">Make a token board app. Let me choose a reward with a picture, and choose how many tokens, from 3 to 10. Each tap adds a star. When the board is full, play a celebration and show the reward big.</p><button type="button" data-copy="p0">Copy prompt</button></div></main>
 <footer><p>The apps run entirely in your browser. Nothing you type is sent anywhere, and nothing about students is collected.</p>
-<p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p></footer>
+<p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p>
+<p>Questions or ideas? <a href="mailto:hello@smallusefulthings.me">hello@smallusefulthings.me</a></p></footer>
 <script>document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent='Copy prompt',2000);}));</script>
 </body></html>
