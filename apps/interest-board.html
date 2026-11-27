@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What Do I Like? Interest Choice Board</title>
+<style>
+:root{--ink:#1F2A4D;--bg:#FFF7EA;--teal:#14A098;--coral:#FF6B5B;--sun:#FFC23D;--muted:#7a819c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow:hidden}
+#app{height:100vh;display:flex;flex-direction:column;padding:20px 28px;position:relative}
+.e{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}
+h1{font-family:"Arial Rounded MT Bold","Avenir Next",sans-serif;font-size:38px}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px}
+.hint{font-size:19px;font-weight:700;color:var(--muted)}
+.hint b{color:var(--teal)} .hint i{font-style:normal;color:var(--coral)}
+.grid{flex:1;display:grid;grid-template-columns:repeat(6,1fr);grid-template-rows:repeat(4,1fr);gap:12px;min-height:0}
+.t{background:#fff;border-radius:22px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;position:relative;border:5px solid transparent;box-shadow:0 5px 0 rgba(31,42,77,.07);transition:border-color .2s,transform .25s cubic-bezier(.3,1.5,.5,1),opacity .2s}
+.t .p{font-size:clamp(34px,6.2vh,64px);line-height:1.1}
+.t .w{font-size:clamp(14px,2.3vh,21px);font-weight:800;text-align:center;line-height:1.15;padding:0 4px}
+.t.like{border-color:var(--teal);transform:scale(1.04)}
+.t.no{opacity:.45}
+.t .badge{position:absolute;right:-8px;top:-8px;width:40px;height:40px;border-radius:50%;color:#fff;font-size:24px;font-weight:900;display:flex;align-items:center;justify-content:center;animation:pop .35s cubic-bezier(.3,1.6,.5,1) both}
+.t.like .badge{background:var(--teal)} .t.no .badge{background:#9aa1b8}
+.bar{display:flex;align-items:center;gap:14px;margin-top:14px}
+.count{font-size:24px;font-weight:800;margin-right:auto}
+.count b{color:var(--teal)}
+.btn{display:flex;align-items:center;gap:10px;background:var(--ink);color:#fff;font-weight:800;font-size:23px;padding:13px 26px;border-radius:999px}
+.btn.alt{background:#fff;color:var(--ink);box-shadow:inset 0 0 0 3px var(--ink)}
+.btn.on{background:var(--teal)}
+/* my picks sheet */
+.picks{position:absolute;inset:0;background:var(--bg);padding:24px 34px;display:flex;flex-direction:column;animation:fade .3s both}
+.picks h2{font-family:"Arial Rounded MT Bold",sans-serif;font-size:44px;margin-bottom:4px}
+.picks .sent{font-size:24px;font-weight:700;margin-bottom:16px;color:#3a4466}
+.lk{display:flex;flex-wrap:wrap;gap:14px;align-content:flex-start}
+.lk .c{background:#fff;border:5px solid var(--teal);border-radius:22px;width:190px;height:190px;display:flex;flex-direction:column;align-items:center;justify-content:center;animation:pop .4s cubic-bezier(.3,1.5,.5,1) both}
+.lk .c .p{font-size:92px;line-height:1.1}.lk .c .w{font-size:23px;font-weight:800;text-align:center}
+.nf{margin-top:18px;font-size:21px;font-weight:700;color:var(--muted)}
+.nf .e{font-size:26px}
+.pbar{margin-top:auto;display:flex;gap:14px;justify-content:flex-end}
+.lit{box-shadow:0 0 0 8px rgba(255,194,61,.6)}
+.pv{position:absolute;inset:0;background:rgba(31,42,77,.55);display:flex;align-items:center;justify-content:center;animation:fade .3s both}
+.pv .dlg{background:#fff;border-radius:22px;padding:30px 36px;font-size:24px;font-weight:800;display:flex;gap:14px;align-items:center;animation:pop .35s cubic-bezier(.3,1.3,.5,1) both}
+.empty{font-size:24px;font-weight:700;color:var(--muted)}
+@keyframes pop{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes fade{from{opacity:0}}
+@media (max-width:760px){.grid{grid-template-columns:repeat(4,1fr);grid-template-rows:none;overflow:auto}.t{min-height:100px}.hint{display:none}body{overflow:auto}#app{height:auto;min-height:100vh}}
+@media print{
+  body{background:#fff;overflow:visible}
+  header,.grid,.bar,.pbar,.pv{display:none!important}
+  .picks{position:static;background:#fff;animation:none}
+  .lk .c{animation:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style></head>
+<body><div id="app"></div>
+<script>
+const Q = new URLSearchParams(location.search), VIDEO = Q.has('video');
+// Change these to fit your students. Each one is [picture, word].
+const ITEMS = [['🐶','Animals'],['🎵','Music'],['🍳','Cooking'],['🎨','Art'],['⚽','Sports'],['🎮','Video games'],
+  ['💻','Computers'],['🌱','Plants'],['🚗','Cars'],['📚','Reading'],['🧩','Puzzles'],['🛠️','Building things'],
+  ['👶','Little kids'],['🤝','Helping people'],['🧹','Cleaning'],['📦','Sorting'],['🛒','Stores'],['🍔','Restaurants'],
+  ['📷','Taking photos'],['🎭','Acting'],['💃','Dancing'],['🚌','Going places'],['🌳','Outside'],['🔧','Fixing things']];
+const DEFAULT = { sel: {}, picks: false, speaking: -1, printing: false };
+let S, last;
+function setState(s){ const j=JSON.stringify(s); if(j===last) return; last=j; S=JSON.parse(j); render(); }
+window.setState = setState;
+const likes = () => ITEMS.map((x,i)=>[x,i]).filter(([,i])=>S.sel[i]===1);
+const nots = () => ITEMS.map((x,i)=>[x,i]).filter(([,i])=>S.sel[i]===2);
+function listWords(a){ const w=a.map(([x])=>x[1].toLowerCase()); return w.length<2?w.join(''):w.slice(0,-1).join(', ')+(w.length>2?',':'')+' and '+w[w.length-1]; }
+function render(){
+  const app = document.getElementById('app');
+  const L = likes(), N = nots();
+  app.innerHTML = `<header><h1>What do I like?</h1><div class="hint">Tap once: <b>✓ I like it</b> · Tap again: <i>✕ not for me</i></div></header>
+  <div class="grid">${ITEMS.map(([e,w],i)=>{ const v=S.sel[i]; return `<button class="t ${v===1?'like':v===2?'no':''}" id="t-${i}" data-act="tile" data-i="${i}"><span class="p e">${e}</span><span class="w">${w}</span>${v?`<span class="badge">${v===1?'✓':'✕'}</span>`:''}</button>`; }).join('')}</div>
+  <div class="bar"><div class="count">I like <b>${L.length}</b> things</div><button class="btn alt" id="clear" data-act="clear">Start over</button><button class="btn" id="mine" data-act="picks"><span class="e">⭐</span> My picks</button></div>
+  ${S.picks ? `<div class="picks"><h2>I like…</h2><div class="sent">${L.length ? `I like ${listWords(L)}.` : '<span class="empty">Tap the things you like first.</span>'}</div>
+    <div class="lk">${L.map(([[e,w],i],k)=>`<div class="c ${S.speaking===k?'lit':''}" style="animation-delay:${k*.08}s"><span class="p e">${e}</span><span class="w">${w}</span></div>`).join('')}</div>
+    ${N.length ? `<div class="nf">Not for me: ${N.map(([[e,w]])=>`<span class="e">${e}</span> ${w}`).join(' &nbsp;·&nbsp; ')}</div>` : ''}
+    <div class="pbar"><button class="btn alt" id="back" data-act="back">← Back</button><button class="btn ${S.speaking>=0?'on':''}" id="read" data-act="read"><span class="e">🔊</span> Read it</button><button class="btn" id="print" data-act="print"><span class="e">🖨️</span> Print</button></div></div>` : ''}
+  ${S.printing ? `<div class="pv"><div class="dlg"><span class="e">🖨️</span> Printing “I like…”</div></div>` : ''}`;
+}
+function read(){
+  if(!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const L = likes(); if(!L.length) return;
+  const u0 = new SpeechSynthesisUtterance('I like'); u0.rate=.85; speechSynthesis.speak(u0);
+  L.forEach(([[,w]],k)=>{ const u=new SpeechSynthesisUtterance(w); u.rate=.85; u.onstart=()=>setState({...S,speaking:k}); if(k===L.length-1) u.onend=()=>setState({...S,speaking:-1}); speechSynthesis.speak(u); });
+}
+document.addEventListener('click', ev=>{
+  const el = ev.target.closest('[data-act]'); if(!el || VIDEO) return;
+  const a = el.dataset.act, s = JSON.parse(JSON.stringify(S));
+  if(a==='tile'){ const i=+el.dataset.i, v=s.sel[i]||0; if(v===2) delete s.sel[i]; else s.sel[i]=v+1; }
+  else if(a==='clear') s.sel={};
+  else if(a==='picks') s.picks=true;
+  else if(a==='back') { s.picks=false; speechSynthesis?.cancel(); s.speaking=-1; }
+  else if(a==='read') { read(); return; }
+  else if(a==='print') { window.print(); return; }
+  else return;
+  setState(s);
+});
+if(!VIDEO) setState(DEFAULT);
+</script></body></html>

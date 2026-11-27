@@ -6,7 +6,7 @@
 </head><body>
 <header class="top"><a class="brand" href="../">✏️ Small Useful Things</a></header>
 <main><p class="back"><a href="../">← All freebies</a></p>
-      <h1>Reading BINGO Board</h1><p class="lead">A reading choice board for any season, plus a picture-supported version and a family letter. Good for winter break.</p>
+      <h1>Reading BINGO Board</h1><p class="lead">A reading choice board for any season, plus a picture-supported version and a family letter. Good for winter break.</p><div class="topics"><span>Any Classroom</span></div>
       <img class="hero-img" src="../img/reading-bingo.jpg" alt="">
       <div class="get"><a class="btn" href="../files/reading-bingo.pdf" download>⬇️ Download the free PDF</a></div>
       <h2>The exact prompts</h2>
@@ -17,4 +17,5 @@
 <p class="social">Follow along: <a href="https://www.youtube.com/@small.useful.things" rel="me">YouTube</a> · <a href="https://www.instagram.com/small.useful.things/" rel="me">Instagram</a> · <a href="https://www.pinterest.com/smallusefulthings/" rel="me">Pinterest</a></p>
 <p>Questions or ideas? <a href="mailto:hello@smallusefulthings.me">hello@smallusefulthings.me</a></p></footer>
 <script>document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent='Copy prompt',2000);}));</script>
+<script>document.querySelectorAll('.filter button').forEach(b=>b.addEventListener('click',()=>{const t=b.dataset.t;document.querySelectorAll('.filter button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.card').forEach(c=>c.hidden=!!t&&!c.dataset.topics.split('|').includes(t));document.querySelectorAll('main section').forEach(sec=>sec.hidden=![...sec.querySelectorAll('.card')].some(c=>!c.hidden));}));</script>
 </body></html>

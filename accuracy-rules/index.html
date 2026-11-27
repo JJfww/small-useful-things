@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="p:domain_verify" content="4d648ba9ad21ebe0377ff27ae598f18b"/>
+<title>A Prompt That Won't Make Things Up | Small Useful Things</title><meta name="description" content="Five accuracy rules to paste into any prompt so AI sticks to your facts.">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
+</head><body>
+<header class="top"><a class="brand" href="../">✏️ Small Useful Things</a></header>
+<main><p class="back"><a href="../">← All freebies</a></p>
+      <h1>A Prompt That Won't Make Things Up</h1><p class="lead">Five accuracy rules to paste into any prompt so AI sticks to your facts.</p><div class="topics"><span>AI Skills</span><span>Any Classroom</span></div>
+      <img class="hero-img" src="../img/accuracy-rules.jpg" alt="">
+      <div class="get"><a class="btn" href="../files/accuracy-rules.pdf" download>⬇️ Download the free PDF</a></div>
+      <h2>The exact prompts</h2>
+      <p class="sub">Paste into any AI chat assistant, in order. Change the grade or topic to make it yours.</p>
+      <div class="prompt"><div class="pn">Step 1</div><p id="p0">Turn my notes into a short, friendly family newsletter. [paste your notes]</p><button type="button" data-copy="p0">Copy prompt</button></div><div class="prompt"><div class="pn">Step 2</div><p id="p1">ACCURACY RULES: 1. Use only the facts I give you. Do not add names, numbers, dates, times, or events. 2. If something is missing, write [ASK: what's missing] instead of guessing. 3. Do not say how anyone did or felt unless my notes say so. 4. Keep my numbers, dates, and names exactly as I wrote them. 5. At the end, list anything you were not sure about.</p><button type="button" data-copy="p1">Copy prompt</button></div></main>
+<footer><p>The apps run entirely in your browser. Nothing you type is sent anywhere, and nothing about students is collected.</p>
+<p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p>
+<p class="social">Follow along: <a href="https://www.youtube.com/@small.useful.things" rel="me">YouTube</a> · <a href="https://www.instagram.com/small.useful.things/" rel="me">Instagram</a> · <a href="https://www.pinterest.com/smallusefulthings/" rel="me">Pinterest</a></p>
+<p>Questions or ideas? <a href="mailto:hello@smallusefulthings.me">hello@smallusefulthings.me</a></p></footer>
+<script>document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent='Copy prompt',2000);}));</script>
+<script>document.querySelectorAll('.filter button').forEach(b=>b.addEventListener('click',()=>{const t=b.dataset.t;document.querySelectorAll('.filter button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.card').forEach(c=>c.hidden=!!t&&!c.dataset.topics.split('|').includes(t));document.querySelectorAll('main section').forEach(sec=>sec.hidden=![...sec.querySelectorAll('.card')].some(c=>!c.hidden));}));</script>
+</body></html>
