@@ -38,6 +38,14 @@ h1,h2{font-family:"Arial Rounded MT Bold","Avenir Next",sans-serif}
 .party .big{font-size:230px;line-height:1.1;animation:bounce 1s .1s cubic-bezier(.3,1.6,.5,1) both}
 .party .time{font-size:44px;font-weight:800;margin:6px 0 30px;animation:rise .5s .4s both}
 .party .btn{animation:rise .5s .6s both}
+.left.ok{color:var(--teal);font-size:34px;font-weight:800;animation:rise .45s both}
+.goal.done{box-shadow:0 0 0 8px rgba(20,160,152,.35);border:4px solid var(--teal)}
+.calm{position:absolute;left:50%;bottom:110px;transform:translateX(-50%);background:#fff;border-radius:28px;padding:18px 30px;display:flex;align-items:center;gap:22px;box-shadow:0 14px 40px rgba(31,42,77,.18);border:4px solid var(--teal);animation:rise .45s both;white-space:nowrap}
+.calm .pic{font-size:80px}.calm .t1{font-size:24px;font-weight:800;color:var(--teal);text-transform:uppercase;letter-spacing:.06em}.calm .t2{font-size:44px;font-weight:800}
+.calm .btn{font-size:24px;padding:14px 26px}
+.opt{display:flex;align-items:center;gap:14px;font-size:24px;font-weight:700;margin-right:auto}
+.opt .sw{width:64px;height:36px;border-radius:999px;background:#d7dbe6;position:relative}.opt .sw::after{content:"";position:absolute;left:4px;top:4px;width:28px;height:28px;border-radius:50%;background:#fff;transition:left .2s}
+.opt.on .sw{background:var(--teal)}.opt.on .sw::after{left:32px}
 .cf{position:absolute;top:-40px;width:18px;height:30px;border-radius:5px;animation:fall linear both}
 @keyframes starpop{0%{transform:scale(0) rotate(-90deg)}100%{transform:none}}
 @keyframes fade{from{opacity:0}}
@@ -50,7 +58,7 @@ h1,h2{font-family:"Arial Rounded MT Bold","Avenir Next",sans-serif}
 <script>
 const VIDEO = new URLSearchParams(location.search).has('video');
 const REWARDS=[['🧱','Blocks'],['📱','Tablet time'],['🎨','Drawing'],['🏃','Movement break'],['📚','Book time'],['🎵','Music'],['🫧','Bubbles'],['🧸','Toy time']];
-const DEFAULT={screen:'setup',reward:-1,count:3,earned:0};
+const DEFAULT={screen:'setup',reward:-1,count:3,earned:0,fun:false};
 const KEY='token-board-v1';
 let S,last;
 function load(){ if(VIDEO) return null; try{ return JSON.parse(localStorage.getItem(KEY)); }catch(e){ return null; } }
@@ -72,19 +80,20 @@ function render(prev){
       <div class="rewards">${REWARDS.map(([e,w],i)=>`<button class="rw ${S.reward===i?'sel':''}" id="rw-${i}" data-act="reward" data-i="${i}"><div class="pic e">${e}</div><div class="w">${w}</div></button>`).join('')}</div>
       <h2>How many tokens?</h2>
       <div class="counts">${[3,4,5,6,7,8,9,10].map(n=>`<button class="ct ${S.count===n?'sel':''}" id="ct-${n}" data-act="count" data-n="${n}">${n}</button>`).join('')}</div>
-      <div class="foot"><button class="btn go" id="start" data-act="start">Start ▶</button></div></div>`;
+      <div class="foot"><button class="opt ${S.fun?'on':''}" id="fun" data-act="fun"><span class="sw"></span>Bigger celebration when the board is full</button><button class="btn go" id="start" data-act="start">Start ▶</button></div></div>`;
     return;
   }
   const [re,rw]=REWARDS[Math.max(0,S.reward)];
   const size=S.count<=5?190:S.count<=8?150:130;
   const justEarned = prev && prev.screen==='board' && S.earned>prev.earned;
-  const toks=Array.from({length:S.count},(_,i)=>{ const on=i<S.earned; return `<button class="tk ${on?'on':''}" id="tk-${i}" data-act="token" data-i="${i}">${on?`<span class="star e ${justEarned&&i===S.earned-1?'pop':''}">⭐</span>`:''}</button>`; }).join('');
   const full=S.earned>=S.count;
+  const toks=Array.from({length:S.count},(_,i)=>{ const on=i<S.earned; return `<button class="tk ${on?'on':''}" id="tk-${i}" data-act="token" data-i="${i}">${on?`<span class="star e ${justEarned&&i===S.earned-1?'pop':''}">⭐</span>`:''}</button>`; }).join('');
   app.innerHTML=`<div class="board" style="--tk:${size}px">
-    <div class="goal"><span class="lbl">I am working for</span><span class="pic e">${re}</span><span class="w">${rw}</span></div>
+    <div class="goal ${full?'done':''}"><span class="lbl">${full?'Time for':'I am working for'}</span><span class="pic e">${re}</span><span class="w">${rw}</span></div>
     <div class="tokens">${toks}</div>
-    <div class="bar"><button class="btn ghost" id="change" data-act="setup">⚙️ Change</button><span class="left">${full?'Board full!':`${S.count-S.earned} more to go`}</span><button class="btn ghost" id="reset" data-act="reset">↺ Start over</button></div></div>
-    ${full?`<div class="party">${confetti()}<div class="big e">${re}</div><h1>You did it!</h1><div class="time">Time for: ${rw}</div><button class="btn go" id="again" data-act="reset">↺ Start over</button></div>`:''}`;
+    <div class="bar"><button class="btn ghost" id="change" data-act="setup">⚙️ Change</button><span class="left ${full?'ok':''}">${full?'⭐ All stars earned!':`${S.count-S.earned} more to go`}</span><button class="btn ${full?'go':'ghost'}" id="${full?'again':'reset'}" data-act="reset">↺ Start over</button></div></div>
+    ${full&&S.fun?`<div class="party">${confetti()}<div class="big e">${re}</div><h1>You did it!</h1><div class="time">Time for: ${rw}</div><button class="btn go" id="again" data-act="reset">↺ Start over</button></div>`:''}
+    `;
 }
 document.addEventListener('click',ev=>{
   const el=ev.target.closest('[data-act]'); if(!el) return;
@@ -92,11 +101,12 @@ document.addEventListener('click',ev=>{
   if(a==='reward') s.reward=+el.dataset.i;
   else if(a==='count') s.count=+el.dataset.n;
   else if(a==='start'){ if(s.reward<0) s.reward=0; s.screen='board'; s.earned=0; }
-  else if(a==='token'){ const i=+el.dataset.i; if(i<s.earned && i===s.earned-1) s.earned--; else if(s.earned<s.count){ s.earned++; s.earned>=s.count? tone([523,659,784,1047]) : tone([660,990],.08,.3); } }
+  else if(a==='token'){ const i=+el.dataset.i; if(i<s.earned && i===s.earned-1) s.earned--; else if(s.earned<s.count){ s.earned++; s.earned>=s.count? (s.fun? tone([523,659,784,1047]) : tone([660,880],.18,.8)) : tone([660,990],.08,.3); } }
   else if(a==='reset') s.earned=0;
   else if(a==='setup') s.screen='setup';
+  else if(a==='fun') s.fun=!s.fun;
   else return;
   setState(s);
 });
-if(!VIDEO) setState(load()||DEFAULT);
+if(!VIDEO) setState({...DEFAULT,...(load()||{})});
 </script></body></html>

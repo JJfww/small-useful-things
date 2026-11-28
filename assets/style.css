@@ -1,3 +1,4 @@
+.prompt.code pre{font:13px/1.5 Menlo,Consolas,monospace;background:#f6f7f9;border-radius:10px;padding:12px;max-height:340px;overflow:auto;white-space:pre;margin:8px 0 10px}
 .filter{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px}.filter button{font:inherit;font-size:15px;font-weight:700;border:2px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 14px;cursor:pointer;min-height:40px}.filter button.on{background:var(--ink);border-color:var(--ink);color:#fff}.topics{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}.topics span{font-size:12.5px;font-weight:700;color:var(--mute);background:#f1ece3;border-radius:999px;padding:3px 10px}.card[hidden],section[hidden]{display:none}
 :root{--bg:#FBF6EE;--card:#fff;--ink:#1F2A4D;--mute:#55607f;--line:#ebe4d8;--coral:#E0523F;--teal:#0f857e;--blue:#2f6fdb;--sun:#FFC23D}
 *{box-sizing:border-box}

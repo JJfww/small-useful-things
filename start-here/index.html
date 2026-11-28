@@ -9,6 +9,7 @@
       <h1>AI for Teachers - Where to Start</h1><p class="lead">Where to type a prompt, chat vs. coding agents, which AI tool to use. The doorway to the app-building series.</p><div class="topics"><span>AI Skills</span></div>
       <img class="hero-img" src="../img/start-here.jpg" alt="">
       
+      
       <h2>The exact prompts</h2>
       <p class="sub">Paste into any AI chat assistant, in order. Change the grade or topic to make it yours.</p>
       <div class="prompt"><div class="pn">Step 1</div><p id="p0">Make a visual timer for my classroom. Show a big circle that shrinks as time runs out, buttons for 1, 2, and 5 minutes, and a picture for the activity. Make it a single web page I can preview.</p><button type="button" data-copy="p0">Copy prompt</button></div><div class="prompt"><div class="pn">Step 2</div><p id="p1">Set it to 2 minutes, and make the picture &quot;clean up.&quot;</p><button type="button" data-copy="p1">Copy prompt</button></div></main>
@@ -16,6 +17,6 @@
 <p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p>
 <p class="social">Follow along: <a href="https://www.youtube.com/@small.useful.things" rel="me">YouTube</a> · <a href="https://www.instagram.com/small.useful.things/" rel="me">Instagram</a> · <a href="https://www.pinterest.com/smallusefulthings/" rel="me">Pinterest</a></p>
 <p>Questions or ideas? <a href="mailto:hello@smallusefulthings.me">hello@smallusefulthings.me</a></p></footer>
-<script>document.querySelectorAll('[data-copy]').forEach(b=>b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent='Copy prompt',2000);}));</script>
+<script>document.querySelectorAll('[data-copy]').forEach(b=>{b.dataset.label=b.textContent;b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent=b.dataset.label||'Copy prompt',2000);})});</script>
 <script>document.querySelectorAll('.filter button').forEach(b=>b.addEventListener('click',()=>{const t=b.dataset.t;document.querySelectorAll('.filter button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.card').forEach(c=>c.hidden=!!t&&!c.dataset.topics.split('|').includes(t));document.querySelectorAll('main section').forEach(sec=>sec.hidden=![...sec.querySelectorAll('.card')].some(c=>!c.hidden));}));</script>
 </body></html>
