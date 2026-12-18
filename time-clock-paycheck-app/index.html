@@ -24,7 +24,7 @@
  *   2. Paste this file into Code.gs. Add two HTML files, named Index and Setup, and paste ours into them. Save.
  *   3. Pick the function &quot;setup&quot; at the top and click Run. Allow access when asked.
  *   4. Back in the Sheet (reload it): Time Clock → Setup wizard. Or fill in Settings and Workers by hand.
- *      Use initials or numbers, not full names.
+ *      Student names are fine: everything stays in your school's Google account.
  *   5. Apps Script → Deploy → New deployment → Web app.
  *        Execute as: Me.  Who has access: Anyone in your school's Google account.
  *      Open the web app link on the classroom iPad and add it to the Home Screen.
@@ -55,7 +55,7 @@ function setup() {
     return sh;
   };
   make(TABS.settings, settingsRows_({ firstDay: mondayOf_(new Date()), periodDays: 7, rate: 10, deductions: DEFAULT_DEDUCTIONS }));
-  make(TABS.workers, [['Worker (initials or number)', 'Job', 'Active?'], ['A.J.', 'Mail delivery', true], ['M.R.', 'Library helper', true]]);
+  make(TABS.workers, [['Worker', 'Job', 'Active?'], ['A.J.', 'Mail delivery', true], ['M.R.', 'Library helper', true]]);
   make(TABS.punches, [['Time', 'Worker', 'In or out']]);
   make(TABS.hours, [['Run &quot;Make hours and pay stubs&quot; from the Time Clock menu.']]);
   make(TABS.stubs, [['Run &quot;Make hours and pay stubs&quot; from the Time Clock menu.']]);
@@ -325,7 +325,7 @@ function fmtTime_(d) { return Utilities.formatDate(new Date(d), tz_(), 'h:mm a')
 &lt;button type=&quot;button&quot; id=&quot;add&quot;&gt;+ Add a deduction&lt;/button&gt;
 
 &lt;h3&gt;3. Workers&lt;/h3&gt;
-&lt;div class=&quot;hint&quot;&gt;One per line: initials or a number, then a comma and the job. No full names.&lt;/div&gt;
+&lt;div class=&quot;hint&quot;&gt;One per line: the student's name, then a comma and the job.&lt;/div&gt;
 &lt;textarea id=&quot;workers&quot; placeholder=&quot;A.J., Mail delivery&amp;#10;M.R., Library helper&quot;&gt;&lt;/textarea&gt;
 
 &lt;div class=&quot;bar&quot;&gt;&lt;span id=&quot;msg&quot;&gt;&lt;/span&gt;&lt;button type=&quot;button&quot; onclick=&quot;google.script.host.close()&quot;&gt;Cancel&lt;/button&gt;&lt;button type=&quot;button&quot; class=&quot;go&quot; id=&quot;save&quot;&gt;Save&lt;/button&gt;&lt;/div&gt;
@@ -361,7 +361,7 @@ function fmtTime_(d) { return Utilities.formatDate(new Date(d), tz_(), 'h:mm a')
 </pre><button type="button" data-copy="c2">Copy Setup.html</button></div>
       <h2>The exact prompt</h2>
       <p class="sub">Paste into any AI chat assistant, in order. Change the grade or topic to make it yours.</p>
-      <div class="prompt"><div class="pn">Prompt</div><p id="p0">Write a Google Apps Script for a classroom time clock in Google Sheets. Make a web app for an iPad with one big clock in / clock out button per student, using initials only. Save every tap to a Punches tab. Add a Settings tab for a weekly Monday to Friday pay period, a $10 pay rate, and deductions I can turn on or off: federal tax, state tax, FICA, and 20% savings. Add a setup form for those settings, and a menu that makes an Hours tab and printable pay stubs for one pay period. Flag missing clock-outs.</p><button type="button" data-copy="p0">Copy prompt</button></div></main>
+      <div class="prompt"><div class="pn">Prompt</div><p id="p0">Write a Google Apps Script for a classroom time clock in Google Sheets. Make a web app for an iPad with one big clock in / clock out button per student, showing their name. Save every tap to a Punches tab. Add a Settings tab for a weekly Monday to Friday pay period, a $10 pay rate, and deductions I can turn on or off: federal tax, state tax, FICA, and 20% savings. Add a setup form for those settings, and a menu that makes an Hours tab and printable pay stubs for one pay period. Flag missing clock-outs.</p><button type="button" data-copy="p0">Copy prompt</button></div></main>
 <footer><p>The apps run entirely in your browser. Nothing you type is sent anywhere, and nothing about students is collected.</p>
 <p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p>
 <p class="social">Follow along: <a href="https://www.youtube.com/@small.useful.things" rel="me">YouTube</a> · <a href="https://www.instagram.com/small.useful.things/" rel="me">Instagram</a> · <a href="https://www.pinterest.com/smallusefulthings/" rel="me">Pinterest</a></p>
