@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="p:domain_verify" content="4d648ba9ad21ebe0377ff27ae598f18b"/>
+<title>Time Clock in Google Sheets | Small Useful Things</title><meta name="description" content="Students clock in and out on an iPad, every tap saves to Google Sheets, and you print weekly pay stubs.">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
+</head><body>
+<header class="top"><a class="brand" href="../">✏️ Small Useful Things</a></header>
+<main><p class="back"><a href="../">← All freebies</a></p>
+      <h1>Time Clock in Google Sheets</h1><p class="lead">Students clock in and out on an iPad, every tap saves to Google Sheets, and you print weekly pay stubs.</p><div class="topics"><span>Transition &amp; Life Skills</span><span>Any Classroom</span></div>
+      <img class="hero-img" src="../img/time-clock-paycheck-app.jpg" alt="">
+      <div class="get"><a class="btn" href="../files/time-clock-paycheck-app.pdf" download>⬇️ Download the free PDF</a></div>
+      <h2>The code</h2><p class="sub">Copy each file into Apps Script, exactly as it is. The setup guide PDF walks you through it.</p>
+      <div class="prompt code"><div class="pn">Code.gs · paste into Code.gs</div><pre id="c0">/**
+ * Classroom Time Clock for Google Sheets
+ * Small Useful Things · smallusefulthings.me
+ *
+ * What it does
+ *   - A clock-in screen (web app) for an iPad or Chromebook: one big button per worker.
+ *   - Every tap is saved as a row in the &quot;Punches&quot; tab of this spreadsheet.
+ *   - &quot;Hours&quot; and &quot;Pay stubs&quot; tabs are rebuilt for any pay period you choose.
+ *
+ * Setup (about 10 minutes, once)
+ *   1. Make a new Google Sheet. Extensions → Apps Script.
+ *   2. Paste this file into Code.gs. Add two HTML files, named Index and Setup, and paste ours into them. Save.
+ *   3. Pick the function &quot;setup&quot; at the top and click Run. Allow access when asked.
+ *   4. Back in the Sheet (reload it): Time Clock → Setup wizard. Or fill in Settings and Workers by hand.
+ *      Use initials or numbers, not full names.
+ *   5. Apps Script → Deploy → New deployment → Web app.
+ *        Execute as: Me.  Who has access: Anyone in your school's Google account.
+ *      Open the web app link on the classroom iPad and add it to the Home Screen.
+ *   6. Payday: in the Sheet, Time Clock menu → &quot;Make hours and pay stubs&quot;. Print the &quot;Pay stubs&quot; tab.
+ *
+ * Mistakes are easy to fix: edit or add a row in &quot;Punches&quot;, then make the hours and pay stubs again.
+ */
+
+const TABS = { settings: 'Settings', workers: 'Workers', punches: 'Punches', hours: 'Hours', stubs: 'Pay stubs' };
+
+// ---------- menu + one-time setup ----------
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Time Clock')
+    .addItem('Make hours and pay stubs', 'makeReports')
+    .addItem('Setup wizard', 'openWizard')
+    .addSeparator()
+    .addItem('Set up tabs (first time only)', 'setup')
+    .addToUi();
+}
+
+function setup() {
+  const ss = SpreadsheetApp.getActive();
+  const make = (name, rows) =&gt; {
+    let sh = ss.getSheetByName(name);
+    if (!sh) { sh = ss.insertSheet(name); sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows); }
+    sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold');
+    sh.setFrozenRows(1);
+    return sh;
+  };
+  make(TABS.settings, settingsRows_({ firstDay: mondayOf_(new Date()), periodDays: 7, rate: 10, deductions: DEFAULT_DEDUCTIONS }));
+  make(TABS.workers, [['Worker (initials or number)', 'Job', 'Active?'], ['A.J.', 'Mail delivery', true], ['M.R.', 'Library helper', true]]);
+  make(TABS.punches, [['Time', 'Worker', 'In or out']]);
+  make(TABS.hours, [['Run &quot;Make hours and pay stubs&quot; from the Time Clock menu.']]);
+  make(TABS.stubs, [['Run &quot;Make hours and pay stubs&quot; from the Time Clock menu.']]);
+  formatSettings_();
+  onOpen();
+}
+
+// Deductions come out of gross pay, in this order. Change them in the Settings tab or the Setup wizard.
+const DEFAULT_DEDUCTIONS = [['Federal tax', 0.10, true], ['State tax', 0.05, true], ['Social Security + Medicare (FICA)', 0.0765, true], ['Savings (required)', 0.20, true]];
+
+function settingsRows_(o) {
+  const rows = [
+    ['Setting', 'Value', 'Notes'],
+    ['First day of a pay period', o.firstDay, 'Any Monday. Pay periods repeat from here.'],
+    ['Days in a pay period', o.periodDays, '7 = weekly. 14 = every two weeks. Weekends are left out.'],
+    ['Make pay stubs for the period that includes', new Date(), 'Change this date to redo an older pay period.'],
+    ['Pay rate per hour ($)', o.rate, 'Pretend money.'],
+    ['', '', ''],
+    ['Deduction', 'Percent', 'Use it?'],
+  ];
+  o.deductions.forEach(d =&gt; rows.push([d[0], d[1], d[2] !== false]));
+  while (rows.length &lt; 7 + 8) rows.push(['', '', '']);   // room for 8 deductions
+  return rows;
+}
+function formatSettings_() {
+  const s = SpreadsheetApp.getActive().getSheetByName(TABS.settings);
+  s.setColumnWidth(1, 320); s.setColumnWidth(3, 330);
+  s.getRange('B2').setNumberFormat('dddd, mmm d, yyyy');
+  s.getRange('B4').setNumberFormat('mmm d, yyyy');
+  s.getRange('B5').setNumberFormat('$0.00');
+  s.getRange('A7:C7').setFontWeight('bold').setBackground('#eef0f5');
+  s.getRange('B8:B15').setNumberFormat('0.00%');
+  s.getRange('C8:C15').insertCheckboxes();
+}
+
+// ---------- optional setup wizard (a form inside the Sheet) ----------
+function openWizard() {
+  if (!SpreadsheetApp.getActive().getSheetByName(TABS.settings)) setup();
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutputFromFile('Setup').setWidth(560).setHeight(680), 'Time Clock setup');
+}
+function getWizardData() {
+  const st = readSettings_();
+  return { rate: st.rate, periodDays: st.periodDays, firstDay: Utilities.formatDate(st.firstDay, tz_(), 'yyyy-MM-dd'),
+    deductions: readDeductions_(true).map(d =&gt; [d.name, Math.round(d.rate * 10000) / 100, d.on]),
+    workers: readWorkers_().map(w =&gt; w.id + (w.job ? ', ' + w.job : '')).join('\n') };
+}
+function saveWizard(d) {
+  const ss = SpreadsheetApp.getActive(), s = ss.getSheetByName(TABS.settings);
+  const [y, m, day] = d.firstDay.split('-').map(Number);
+  const rows = settingsRows_({ firstDay: mondayOf_(new Date(y, m - 1, day)), periodDays: +d.periodDays || 7, rate: +d.rate || 0,
+    deductions: d.deductions.filter(x =&gt; String(x[0]).trim()).map(x =&gt; [String(x[0]).trim(), (+x[1] || 0) / 100, !!x[2]]) });
+  s.getRange(1, 1, s.getMaxRows(), 3).clearContent().clearDataValidations();
+  s.getRange(1, 1, rows.length, 3).setValues(rows);
+  formatSettings_();
+  const w = ss.getSheetByName(TABS.workers);
+  const list = String(d.workers || '').split('\n').map(l =&gt; l.trim()).filter(Boolean).map(l =&gt; { const [id, ...job] = l.split(','); return [id.trim(), job.join(',').trim(), true]; });
+  w.getRange(2, 1, Math.max(1, w.getMaxRows() - 1), 3).clearContent();
+  if (list.length) w.getRange(2, 1, list.length, 3).setValues(list);
+  return list.length;
+}
+
+// ---------- web app (the clock-in screen) ----------
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Index')
+    .setTitle('Classroom Time Clock')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
+}
+
+// Who is working right now? Called by the clock-in screen.
+function getBoard() {
+  const workers = readWorkers_();
+  const last = {};
+  readPunches_().forEach(p =&gt; { last[p.worker] = p; });
+  return workers.map(w =&gt; ({ id: w.id, job: w.job, in: !!last[w.id] &amp;&amp; last[w.id].action === 'IN', since: last[w.id] ? fmtTime_(last[w.id].time) : '' }));
+}
+
+// One tap: clock in if out, clock out if in. A lock keeps two taps from colliding.
+function punch(id) {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const board = getBoard(), w = board.find(x =&gt; x.id === id);
+    if (!w) throw new Error('Unknown worker: ' + id);
+    const action = w.in ? 'OUT' : 'IN', now = new Date();
+    SpreadsheetApp.getActive().getSheetByName(TABS.punches).appendRow([now, id, action]);
+    return { id, action, time: fmtTime_(now) };
+  } finally { lock.releaseLock(); }
+}
+
+// ---------- reports ----------
+function makeReports() {
+  const ss = SpreadsheetApp.getActive();
+  const st = readSettings_();
+  const rep = buildReport(readPunches_(), readWorkers_(), st);
+
+  const h = ss.getSheetByName(TABS.hours); h.clear();
+  const days = rep.days.map(d =&gt; Utilities.formatDate(d, tz_(), 'EEE M/d'));
+  const rows = [[`Hours for pay period ${fmtDate_(rep.start)} to ${fmtDate_(rep.end)}`, ...days.map(() =&gt; ''), '', ''],
+                ['Worker', ...days, 'Total hours', 'Notes'],
+                ...rep.workers.map(w =&gt; [w.id, ...w.daily.map(x =&gt; round2_(x)), round2_(w.total), w.notes.join('; ')])];
+  h.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  h.getRange(1, 1, 2, rows[0].length).setFontWeight('bold');
+
+  const s = ss.getSheetByName(TABS.stubs); s.clear();
+  const out = [];
+  rep.workers.forEach(w =&gt; {
+    const p = w.pay;
+    out.push([`PAY STUB · ${w.id} · ${w.job}`, ''], [`Pay period: ${fmtDate_(rep.start)} to ${fmtDate_(rep.end)}`, 'Pretend money'],
+      ['Hours worked', round2_(w.total)], ['Pay rate per hour', st.rate], ['Gross pay', p.gross],
+      ...p.deductions.map(t =&gt; [t.name, -t.amount]), ['Take-home pay', p.net],
+      [w.notes.length ? 'Check: ' + w.notes.join('; ') : '', ''], ['', '']);
+  });
+  if (out.length) {
+    s.getRange(1, 1, out.length, 2).setValues(out);
+    s.getRange(1, 2, out.length, 1).setNumberFormat('$#,##0.00');
+    s.setColumnWidth(1, 320); s.setColumnWidth(2, 140);
+  }
+  SpreadsheetApp.getUi().alert(`Done: hours and pay stubs for ${fmtDate_(rep.start)} to ${fmtDate_(rep.end)}. Print the &quot;Pay stubs&quot; tab.`);
+}
+
+/**
+ * Pure calculation (no spreadsheet calls), so it is easy to check.
+ * punches: [{time: Date, worker, action: 'IN'|'OUT'}] in time order
+ * Returns hours per worker per day for the pay period that contains st.reportDate.
+ */
+function buildReport(punches, workers, st) {
+  const DAY = 864e5, len = Math.max(1, Math.round(st.periodDays));
+  const first = startOfDay_(st.firstDay).getTime(), target = startOfDay_(st.reportDate).getTime();
+  const k = Math.floor((target - first) / (len * DAY));
+  const start = new Date(first + k * len * DAY), endEx = new Date(start.getTime() + len * DAY);
+  // school days only: weekends are left out (a weekend shift is flagged, not counted)
+  const days = Array.from({ length: len }, (_, i) =&gt; new Date(start.getTime() + i * DAY)).filter(d =&gt; d.getDay() % 6 !== 0);
+  const dayIndex = t =&gt; days.findIndex(d =&gt; d.getTime() === startOfDay_(t).getTime());
+  const by = {};
+  workers.forEach(w =&gt; { by[w.id] = { id: w.id, job: w.job, daily: days.map(() =&gt; 0), total: 0, notes: [] }; });
+  const open = {};
+  punches.forEach(p =&gt; {
+    const w = by[p.worker]; if (!w) return;
+    if (p.action === 'IN') {
+      if (open[p.worker] &amp;&amp; inPeriod(open[p.worker])) w.notes.push(`Missing clock-out on ${fmtDate_(open[p.worker])}`);
+      open[p.worker] = p.time;
+    } else {
+      const tin = open[p.worker]; delete open[p.worker];
+      if (!tin) { if (inPeriod(p.time)) w.notes.push(`Clock-out with no clock-in on ${fmtDate_(p.time)}`); return; }
+      if (!inPeriod(tin)) return;
+      const hrs = (p.time - tin) / 36e5;
+      if (hrs &gt; 12) { w.notes.push(`Shift over 12 hours on ${fmtDate_(tin)} (not counted)`); return; }
+      const di = dayIndex(tin);
+      if (di &lt; 0) { w.notes.push(`Weekend shift on ${fmtDate_(tin)} (not counted)`); return; }
+      w.daily[di] += hrs;
+    }
+  });
+  Object.keys(open).forEach(id =&gt; { if (inPeriod(open[id])) by[id].notes.push(`Still clocked in since ${fmtDate_(open[id])}`); });
+  function inPeriod(t) { return t &gt;= start &amp;&amp; t &lt; endEx; }
+  const list = workers.map(w =&gt; by[w.id]);
+  list.forEach(w =&gt; { w.total = w.daily.reduce((a, b) =&gt; a + b, 0); w.pay = pay(w.total, st); });
+  return { start, end: days[days.length - 1] || start, days, workers: list };
+}
+
+function pay(hours, st) {
+  const gross = round2_(hours * st.rate);
+  const deductions = st.deductions.map(d =&gt; ({ name: d.name, amount: round2_(gross * d.rate) }));
+  return { gross, deductions, net: round2_(gross - deductions.reduce((a, d) =&gt; a + d.amount, 0)) };
+}
+
+// ---------- helpers ----------
+function readSettings_() {
+  const v = SpreadsheetApp.getActive().getSheetByName(TABS.settings).getRange('B2:B5').getValues().map(r =&gt; r[0]);
+  return { firstDay: new Date(v[0]), periodDays: +v[1] || 7, reportDate: v[2] ? new Date(v[2]) : new Date(), rate: +v[3] || 0, deductions: readDeductions_(false) };
+}
+function readDeductions_(includeOff) {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TABS.settings);
+  return sh.getRange(8, 1, Math.max(1, sh.getLastRow() - 7), 3).getValues()
+    .filter(r =&gt; String(r[0]).trim()).map(r =&gt; ({ name: String(r[0]).trim(), rate: +r[1] || 0, on: r[2] === true || String(r[2]).toUpperCase() === 'TRUE' }))
+    .filter(d =&gt; includeOff || d.on);
+}
+function readWorkers_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TABS.workers);
+  return sh.getRange(2, 1, Math.max(0, sh.getLastRow() - 1), 3).getValues()
+    .filter(r =&gt; String(r[0]).trim() &amp;&amp; r[2] !== false).map(r =&gt; ({ id: String(r[0]).trim(), job: String(r[1] || '') }));
+}
+function readPunches_() {
+  const sh = SpreadsheetApp.getActive().getSheetByName(TABS.punches);
+  if (sh.getLastRow() &lt; 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getValues()
+    .filter(r =&gt; r[0] &amp;&amp; r[1]).map(r =&gt; ({ time: new Date(r[0]), worker: String(r[1]).trim(), action: String(r[2]).trim().toUpperCase() === 'OUT' ? 'OUT' : 'IN' }))
+    .sort((a, b) =&gt; a.time - b.time);
+}
+function mondayOf_(d) { const x = startOfDay_(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+function startOfDay_(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function round2_(x) { return Math.round(x * 100) / 100; }
+function tz_() { return Session.getScriptTimeZone(); }
+function fmtDate_(d) { return Utilities.formatDate(new Date(d), tz_(), 'EEE, MMM d'); }
+function fmtTime_(d) { return Utilities.formatDate(new Date(d), tz_(), 'h:mm a'); }
+</pre><button type="button" data-copy="c0">Copy Code.gs</button></div><div class="prompt code"><div class="pn">Index.html · add an HTML file named Index</div><pre id="c1">&lt;!DOCTYPE html&gt;
+&lt;html&gt;&lt;head&gt;&lt;base target=&quot;_top&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;style&gt;
+  :root{--ink:#1F2A4D;--bg:#FFF7EA;--teal:#14A098;--coral:#FF6B5B;--sun:#FFC23D;--muted:#7a819c}
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:-apple-system,&quot;Avenir Next&quot;,&quot;Segoe UI&quot;,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding:20px;min-height:100vh}
+  header{display:flex;align-items:center;gap:14px;margin-bottom:18px}
+  h1{font-size:32px}
+  #clock{margin-left:auto;font-size:32px;font-weight:800;background:#fff;padding:8px 18px;border-radius:14px;font-variant-numeric:tabular-nums}
+  #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+  .w{background:#fff;border-radius:24px;padding:18px;border:5px solid transparent;display:flex;flex-direction:column;gap:10px;box-shadow:0 6px 0 rgba(31,42,77,.06)}
+  .w.in{border-color:var(--teal)}
+  .nm{font-size:30px;font-weight:800}.job{font-size:17px;color:var(--muted);font-weight:700}
+  .since{font-size:17px;color:var(--muted);font-weight:700;min-height:22px}
+  button{font:inherit;border:0;border-radius:18px;padding:18px;font-size:26px;font-weight:800;color:#fff;background:var(--teal);cursor:pointer}
+  .w.in button{background:var(--coral)}
+  button:disabled{opacity:.5}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;font-size:24px;font-weight:800;padding:14px 26px;border-radius:999px;display:none}
+  #msg{font-size:20px;color:var(--muted);font-weight:700}
+&lt;/style&gt;&lt;/head&gt;
+&lt;body&gt;
+&lt;header&gt;&lt;span style=&quot;font-size:38px&quot;&gt;⏰&lt;/span&gt;&lt;h1&gt;Classroom Time Clock&lt;/h1&gt;&lt;div id=&quot;clock&quot;&gt;&lt;/div&gt;&lt;/header&gt;
+&lt;div id=&quot;grid&quot;&gt;&lt;p id=&quot;msg&quot;&gt;Loading…&lt;/p&gt;&lt;/div&gt;
+&lt;div id=&quot;toast&quot;&gt;&lt;/div&gt;
+&lt;script&gt;
+  const grid = document.getElementById('grid'), toast = document.getElementById('toast');
+  const esc = s =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;]/g, c =&gt; ({ '&amp;': '&amp;amp;', '&lt;': '&amp;lt;', '&gt;': '&amp;gt;', '&quot;': '&amp;quot;' }[c]));
+  function tick() { document.getElementById('clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+  function show(board) {
+    if (!board.length) { grid.innerHTML = '&lt;p id=&quot;msg&quot;&gt;Add workers in the &quot;Workers&quot; tab of the spreadsheet.&lt;/p&gt;'; return; }
+    grid.innerHTML = board.map((w, i) =&gt; `&lt;div class=&quot;w ${w.in ? 'in' : ''}&quot;&gt;&lt;div class=&quot;nm&quot;&gt;${esc(w.id)}&lt;/div&gt;&lt;div class=&quot;job&quot;&gt;${esc(w.job)}&lt;/div&gt;
+      &lt;div class=&quot;since&quot;&gt;${w.in ? 'Working since ' + esc(w.since) : ''}&lt;/div&gt;
+      &lt;button data-i=&quot;${i}&quot;&gt;${w.in ? '👋 Clock out' : '✅ Clock in'}&lt;/button&gt;&lt;/div&gt;`).join('');
+    grid.querySelectorAll('button').forEach(b =&gt; b.onclick = () =&gt; tap(board[+b.dataset.i].id, b));
+  }
+  function load() { google.script.run.withSuccessHandler(show).withFailureHandler(e =&gt; grid.innerHTML = '&lt;p id=&quot;msg&quot;&gt;Could not load: ' + esc(e.message) + '&lt;/p&gt;').getBoard(); }
+  function tap(id, btn) {
+    grid.querySelectorAll('button').forEach(b =&gt; b.disabled = true);
+    google.script.run.withSuccessHandler(r =&gt; {
+      toast.textContent = `${r.id} clocked ${r.action === 'IN' ? 'in' : 'out'} at ${r.time}`; toast.style.display = 'block';
+      setTimeout(() =&gt; toast.style.display = 'none', 2500); load();
+    }).withFailureHandler(e =&gt; { alert('That did not save. Try again. ' + e.message); load(); }).punch(id);
+  }
+  tick(); setInterval(tick, 15000); load(); setInterval(load, 60000);
+&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;
+</pre><button type="button" data-copy="c1">Copy Index.html</button></div><div class="prompt code"><div class="pn">Setup.html · add an HTML file named Setup</div><pre id="c2">&lt;!DOCTYPE html&gt;
+&lt;html&gt;&lt;head&gt;&lt;base target=&quot;_top&quot;&gt;&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;style&gt;
+  *{box-sizing:border-box}
+  body{font-family:-apple-system,&quot;Segoe UI&quot;,Roboto,sans-serif;color:#1F2A4D;margin:0;padding:4px 6px;font-size:15px}
+  h3{margin:14px 0 6px;font-size:16px}
+  .row{display:flex;gap:10px;align-items:center;margin:6px 0}
+  label{flex:1}
+  input,select,textarea{font:inherit;padding:6px 8px;border:1px solid #c9cdd6;border-radius:6px}
+  input[type=number]{width:90px;text-align:right}
+  textarea{width:100%;height:110px}
+  .ded .row input[type=text]{flex:1}
+  .hint{color:#6b7393;font-size:13px}
+  .bar{display:flex;gap:10px;justify-content:flex-end;margin-top:14px;position:sticky;bottom:0;background:#fff;padding:8px 0}
+  button{font:inherit;font-weight:700;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;background:#eef0f5}
+  button.go{background:#14A098;color:#fff}
+  #msg{color:#0f7f78;font-weight:700}
+&lt;/style&gt;&lt;/head&gt;
+&lt;body&gt;
+&lt;h3&gt;1. Pay&lt;/h3&gt;
+&lt;div class=&quot;row&quot;&gt;&lt;label&gt;Pay rate per hour ($)&lt;/label&gt;&lt;input type=&quot;number&quot; id=&quot;rate&quot; step=&quot;0.25&quot; min=&quot;0&quot;&gt;&lt;/div&gt;
+&lt;div class=&quot;row&quot;&gt;&lt;label&gt;Pay period&lt;/label&gt;&lt;select id=&quot;period&quot;&gt;&lt;option value=&quot;7&quot;&gt;Weekly&lt;/option&gt;&lt;option value=&quot;14&quot;&gt;Every two weeks&lt;/option&gt;&lt;/select&gt;&lt;/div&gt;
+&lt;div class=&quot;row&quot;&gt;&lt;label&gt;First day of a pay period &lt;span class=&quot;hint&quot;&gt;(moved to that week's Monday)&lt;/span&gt;&lt;/label&gt;&lt;input type=&quot;date&quot; id=&quot;first&quot;&gt;&lt;/div&gt;
+
+&lt;h3&gt;2. Deductions &lt;span class=&quot;hint&quot;&gt;· taken out of gross pay&lt;/span&gt;&lt;/h3&gt;
+&lt;div class=&quot;ded&quot; id=&quot;ded&quot;&gt;&lt;/div&gt;
+&lt;button type=&quot;button&quot; id=&quot;add&quot;&gt;+ Add a deduction&lt;/button&gt;
+
+&lt;h3&gt;3. Workers&lt;/h3&gt;
+&lt;div class=&quot;hint&quot;&gt;One per line: initials or a number, then a comma and the job. No full names.&lt;/div&gt;
+&lt;textarea id=&quot;workers&quot; placeholder=&quot;A.J., Mail delivery&amp;#10;M.R., Library helper&quot;&gt;&lt;/textarea&gt;
+
+&lt;div class=&quot;bar&quot;&gt;&lt;span id=&quot;msg&quot;&gt;&lt;/span&gt;&lt;button type=&quot;button&quot; onclick=&quot;google.script.host.close()&quot;&gt;Cancel&lt;/button&gt;&lt;button type=&quot;button&quot; class=&quot;go&quot; id=&quot;save&quot;&gt;Save&lt;/button&gt;&lt;/div&gt;
+&lt;script&gt;
+  const ded = document.getElementById('ded');
+  const esc = s =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;]/g, c =&gt; ({ '&amp;': '&amp;amp;', '&lt;': '&amp;lt;', '&gt;': '&amp;gt;', '&quot;': '&amp;quot;' }[c]));
+  function addRow(name, pct, on) {
+    const r = document.createElement('div'); r.className = 'row';
+    r.innerHTML = `&lt;input type=&quot;checkbox&quot; ${on ? 'checked' : ''} title=&quot;Use it&quot;&gt;&lt;input type=&quot;text&quot; value=&quot;${esc(name)}&quot; placeholder=&quot;Name, like Rent&quot;&gt;&lt;input type=&quot;number&quot; step=&quot;0.01&quot; min=&quot;0&quot; max=&quot;100&quot; value=&quot;${pct}&quot;&gt; %`;
+    ded.appendChild(r);
+  }
+  document.getElementById('add').onclick = () =&gt; addRow('', 0, true);
+  google.script.run.withSuccessHandler(d =&gt; {
+    document.getElementById('rate').value = d.rate;
+    document.getElementById('period').value = String(d.periodDays === 14 ? 14 : 7);
+    document.getElementById('first').value = d.firstDay;
+    d.deductions.forEach(x =&gt; addRow(x[0], x[1], x[2]));
+    document.getElementById('workers').value = d.workers;
+  }).getWizardData();
+  document.getElementById('save').onclick = () =&gt; {
+    const data = {
+      rate: document.getElementById('rate').value, periodDays: document.getElementById('period').value, firstDay: document.getElementById('first').value,
+      deductions: [...ded.querySelectorAll('.row')].map(r =&gt; { const i = r.querySelectorAll('input'); return [i[1].value, i[2].value, i[0].checked]; }),
+      workers: document.getElementById('workers').value,
+    };
+    document.getElementById('msg').textContent = 'Saving…';
+    google.script.run.withSuccessHandler(n =&gt; {
+      document.getElementById('msg').textContent = `Saved, with ${n} workers. Next: Deploy → New deployment → Web app.`;
+    }).withFailureHandler(e =&gt; document.getElementById('msg').textContent = 'Did not save: ' + e.message).saveWizard(data);
+  };
+&lt;/script&gt;
+&lt;/body&gt;&lt;/html&gt;
+</pre><button type="button" data-copy="c2">Copy Setup.html</button></div>
+      <h2>The exact prompt</h2>
+      <p class="sub">Paste into any AI chat assistant, in order. Change the grade or topic to make it yours.</p>
+      <div class="prompt"><div class="pn">Prompt</div><p id="p0">Write a Google Apps Script for a classroom time clock in Google Sheets. Make a web app for an iPad with one big clock in / clock out button per student, using initials only. Save every tap to a Punches tab. Add a Settings tab for a weekly Monday to Friday pay period, a $10 pay rate, and deductions I can turn on or off: federal tax, state tax, FICA, and 20% savings. Add a setup form for those settings, and a menu that makes an Hours tab and printable pay stubs for one pay period. Flag missing clock-outs.</p><button type="button" data-copy="p0">Copy prompt</button></div></main>
+<footer><p>The apps run entirely in your browser. Nothing you type is sent anywhere, and nothing about students is collected.</p>
+<p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p>
+<p class="social">Follow along: <a href="https://www.youtube.com/@small.useful.things" rel="me">YouTube</a> · <a href="https://www.instagram.com/small.useful.things/" rel="me">Instagram</a> · <a href="https://www.pinterest.com/smallusefulthings/" rel="me">Pinterest</a></p>
+<p>Questions or ideas? <a href="mailto:hello@smallusefulthings.me">hello@smallusefulthings.me</a></p></footer>
+<script>document.querySelectorAll('[data-copy]').forEach(b=>{b.dataset.label=b.textContent;b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent=b.dataset.label||'Copy prompt',2000);})});</script>
+<script>document.querySelectorAll('.filter button').forEach(b=>b.addEventListener('click',()=>{const t=b.dataset.t;document.querySelectorAll('.filter button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.card').forEach(c=>c.hidden=!!t&&!c.dataset.topics.split('|').includes(t));document.querySelectorAll('main section').forEach(sec=>sec.hidden=![...sec.querySelectorAll('.card')].some(c=>!c.hidden));}));</script>
+</body></html>
