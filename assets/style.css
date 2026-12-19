@@ -42,7 +42,7 @@ h1{font-size:clamp(28px,5vw,40px);margin:0 0 8px}
 main>h2{margin-top:36px}
 .prompt{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:12px 0;max-width:820px}
 .prompt .pn{font-size:13px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
-.prompt p{margin:6px 0 10px;font-size:17px}
+.prompt p{margin:6px 0 10px;font-size:17px;white-space:pre-line}
 .prompt button{font:inherit;font-size:15px;font-weight:700;background:var(--ink);color:#fff;border:0;border-radius:10px;padding:8px 16px;cursor:pointer;min-height:40px}
 footer{max-width:1040px;margin:0 auto;padding:24px 16px 48px;border-top:1px solid var(--line);color:var(--mute);font-size:14.5px}
 footer p{margin:4px 0}

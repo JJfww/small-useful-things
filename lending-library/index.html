@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="p:domain_verify" content="4d648ba9ad21ebe0377ff27ae598f18b"/>
+<title>A Checkout App for Anything You Lend | Small Useful Things</title><meta name="description" content="A free checkout page for anything you lend to other staff: task boxes, a classroom library, sensory tools, workplace supports. One Google Sheet holds the inventory and the checkout log, and every return asks &quot;Did it help?&quot; Copy the four files below, then follow the step-by-step setup guide (no coding experience needed).">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
+</head><body>
+<header class="top"><a class="brand" href="../">✏️ Small Useful Things</a></header>
+<main><p class="back"><a href="../">← All freebies</a></p>
+      <h1>A Checkout App for Anything You Lend</h1><p class="lead">A free checkout page for anything you lend to other staff: task boxes, a classroom library, sensory tools, workplace supports. One Google Sheet holds the inventory and the checkout log, and every return asks &quot;Did it help?&quot; Copy the four files below, then follow the step-by-step setup guide (no coding experience needed).</p><div class="topics"><span>Special Education</span><span>Transition &amp; Life Skills</span><span>Any Classroom</span></div>
+      <img class="hero-img" src="../img/lending-library.jpg" alt="">
+      <div class="get"><a class="btn" href="../files/lending-library.pdf" download>⬇️ Download the free PDF</a></div>
+      <h2>The code</h2><p class="sub">Copy each file into Apps Script, exactly as it is. The setup guide PDF walks you through it.</p>
+      <div class="prompt code"><div class="pn">Code.gs · required: paste over everything in Code.gs (setup guide step 3)</div><pre id="c0">/**
+ * Lending Library: a checkout, return &amp; suggestion page for anything you lend.
+ * From the Small Useful Things deep dive &quot;A Checkout App for Anything You Lend&quot;.
+ *
+ * This file lives in a Google Sheet (Extensions &gt; Apps Script).
+ * 1. Change the settings in CONFIG below (name, location).
+ * 2. Run setup() once. 3. Deploy &gt; New deployment &gt; Web app.
+ * The free setup guide (PDF) walks you through every click.
+ */
+
+const CONFIG = {
+  // The name at the top of the page and in the emails.
+  LIBRARY_NAME: 'Lending Library',
+  // A short line above the name: your program, building, or department. Use '' for none.
+  LIBRARY_TAGLINE: 'Staff lending library',
+  // Where people pick things up and drop them off. It shows on the page and in emails.
+  LIBRARY_LOCATION: 'Room 104',
+  // Who gets an email for every checkout, return, and suggestion.
+  // Leave '' to email yourself (the account that deploys the page).
+  NOTIFY_EMAIL: '',
+  // Email people a copy of their checkout request (when their email is known).
+  SEND_CONFIRMATION: true,
+  // true: only people signed in to your school's Google account can use the page.
+  // (This check is skipped if you deploy from a personal Gmail account.)
+  SCHOOL_ACCOUNTS_ONLY: true,
+  // Leave '' to use your own school's domain (recommended). Example: 'myschool.org'
+  ALLOWED_DOMAIN: '',
+  // Checkout numbers start with this, like LL-250114-093012.
+  ID_PREFIX: 'LL',
+};
+
+const SHEETS = {
+  INVENTORY: 'Inventory',
+  LOG: 'Checkout Log',
+  IDEAS: 'Suggestions',
+};
+
+const LOG_HEADERS = [
+  'Checkout ID', 'Submitted', 'Requester', 'Requester email', 'Role',
+  'Deliver to (building or room)', 'Teacher / case manager', 'Job / task',
+  'Item(s) checked out', 'Needed by', 'Date out', 'Date returned',
+  'Did this support help?', 'Note', 'Status', 'Items JSON',
+];
+const CHECKOUT_ROLES = ['Teacher', 'Case manager', 'Job coach'];
+const STATUS = ['Requested', 'Sent', 'Return in transit', 'Returned', 'Cancelled'];
+const OPEN_STATUSES = ['Requested', 'Sent', 'Return in transit'];
+
+const IDEA_HEADERS = [
+  'Submitted', 'Name', 'Email', 'Type', 'Barrier or question', 'Idea / item', 'Link', 'Status',
+];
+
+const INVENTORY_HEADERS = ['Item ID', 'Item', 'Quantity', 'Category', 'Cart location', 'Possible workplace use', 'Active'];
+
+// Starter items: setup() copies these into the Inventory tab, only when that tab is empty.
+// After that, the Inventory tab in the Sheet is your item list. Change items there, not here.
+const STARTER_ITEMS = [
+  ['calc', 'Calculator', 1, 'Time, communication &amp; information', 'Drawer 1', 'Price calculations, inventory totals, money practice, checking work.'],
+  ['magnifier', 'Magnifier stand with light', 1, 'Time, communication &amp; information', 'Middle toolbox', 'Enlarge labels, forms, packaging, or small parts with hands free.'],
+  ['printer', 'Portable photo printer', 1, 'Time, communication &amp; information', 'Middle toolbox', 'Photo task steps, location labels, model examples, visual reminders.'],
+  ['labeler', 'Brother portable label maker', 1, 'Time, communication &amp; information', 'Middle toolbox', 'Label drawers, shelves, tools, and containers.'],
+  ['vibe', 'Vibrating timer', 1, 'Time, communication &amp; information', 'Drawer 1', 'Discreet cue for breaks, task changes, or check-ins in noisy settings.'],
+  ['pomo', 'Pomodoro timer', 1, 'Time, communication &amp; information', 'Drawer 1', 'Predictable work-and-break intervals, pacing, stamina.'],
+  ['board11', '11 x 14 dry-erase board', 2, 'Time, communication &amp; information', 'Rolling bottom', 'Workstation checklist, visual schedule, quality reminders.'],
+  ['board5', '5 x 7 dry-erase board', 2, 'Time, communication &amp; information', 'Drawer 1', 'Portable first-then cue, one-step reminder, short checklist.'],
+  ['gotalk', 'GoTalk Button', 1, 'Time, communication &amp; information', 'Drawer 2', 'Record a brief message such as &quot;help&quot; or &quot;finished.&quot;'],
+  ['switch', 'Accessibility switch', 2, 'Time, communication &amp; information', 'Drawer 2', 'Single-switch access with compatible adapted equipment.'],
+  ['vtimer', 'Visual timer (black)', 1, 'Time, communication &amp; information', 'Drawer 1', 'Make remaining time visible during a task, break, or transition.'],
+  ['recorder', 'Digital voice recorder', 2, 'Time, communication &amp; information', 'Drawer 1', 'Brief instructions or self-reflection, when student and site approve.'],
+  ['headphones', 'Noise-cancelling headphones', 6, 'Sensory, physical, task &amp; organization', 'Rolling bottom', 'Reduce distracting sound. Not where alarms or safety cues must be heard.'],
+  ['tactile', 'Tactile low-vision timer', 1, 'Sensory, physical, task &amp; organization', 'Rolling bottom', 'Large, high-contrast, tactile time markings.'],
+  ['magwb', 'Magnetic whiteboard', 1, 'Sensory, physical, task &amp; organization', 'Rolling bottom', 'Weekly shift plan, supply list, completion tracker.'],
+  ['jig', 'Clothes-folding jig', 2, 'Sensory, physical, task &amp; organization', 'Rolling bottom', 'Repeatable fold and consistent size for laundry, retail, hospitality.'],
+  ['velcro', 'Velcro', 'In stock', 'Sensory, physical, task &amp; organization', 'Middle toolbox', 'Attach removable visual steps, labels, and checklists.'],
+  ['dycem', 'Dycem non-slip material', 'In stock', 'Sensory, physical, task &amp; organization', 'Drawer 2', 'Stabilize papers, devices, bowls, or containers.'],
+  ['stool', 'Folding step stool', 1, 'Sensory, physical, task &amp; organization', 'Stored separately', 'Approved low shelves only, with site permission and safe-use training.'],
+  ['mat', 'Anti-fatigue mat', 1, 'Sensory, physical, task &amp; organization', 'Stored separately', 'Comfort at an approved standing station. Check for trip hazards.'],
+  ['bagholder', 'Bag holder', 2, 'Sensory, physical, task &amp; organization', 'Middle toolbox', 'Hold bags open for packing, sorting, or food prep.'],
+  ['tally', 'Tally counter', 4, 'Sensory, physical, task &amp; organization', 'Top organizer', 'Count units or repetitions against a work goal.'],
+];
+
+/* ---------- Web app ---------- */
+
+function doGet() {
+  try {
+    currentUser_();
+  } catch (e) {
+    return HtmlService.createHtmlOutput(
+      '&lt;div style=&quot;font:18px/1.5 Arial,sans-serif;max-width:560px;margin:60px auto;padding:0 20px;color:#16263A&quot;&gt;' +
+      '&lt;h1 style=&quot;font-size:24px;color:#16365A&quot;&gt;' + escapeHtml_(CONFIG.LIBRARY_NAME) + '&lt;/h1&gt;&lt;p&gt;' + escapeHtml_(e.message) + '&lt;/p&gt;&lt;/div&gt;')
+      .setTitle(CONFIG.LIBRARY_NAME)
+      .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  }
+  const page = HtmlService.createTemplateFromFile('Index');
+  page.config = { name: CONFIG.LIBRARY_NAME, tagline: CONFIG.LIBRARY_TAGLINE, location: CONFIG.LIBRARY_LOCATION };
+  return page
+    .evaluate()
+    .setTitle(CONFIG.LIBRARY_NAME)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    // Lets you embed the page in a Google Site.
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+// Adds another file (like Images) to the page. A missing file is fine: the page works without it.
+function include(name) {
+  try { return HtmlService.createHtmlOutputFromFile(name).getContent(); } catch (e) { return ''; }
+}
+
+/* ---------- One-time setup ---------- */
+
+function setup() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('Open this script from the Google Sheet (Extensions &gt; Apps Script), then run setup().');
+  PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', ss.getId());
+
+  const inv = getOrCreateSheet_(ss, SHEETS.INVENTORY, INVENTORY_HEADERS);
+  if (inv.getLastRow() &lt; 2) {
+    const rows = STARTER_ITEMS.map(r =&gt; r.concat([true]));
+    inv.getRange(2, 1, rows.length, INVENTORY_HEADERS.length).setValues(rows);
+    inv.getRange(2, 7, rows.length, 1).insertCheckboxes();
+  }
+  inv.getRange(1, 3).setNote('Items you lend: type a number.\nSupplies people keep (like Velcro): type In stock, Running low, or Out.');
+
+  const log = getOrCreateSheet_(ss, SHEETS.LOG, LOG_HEADERS);
+  const statusRule = SpreadsheetApp.newDataValidation().requireValueInList(STATUS, true).build();
+  log.getRange(2, 15, 1000, 1).setDataValidation(statusRule);
+  const helpRule = SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'Somewhat', 'No'], true).build();
+  log.getRange(2, 13, 1000, 1).setDataValidation(helpRule);
+  log.getRange(2, 10, 1000, 3).setNumberFormat('m/d/yyyy');
+  log.hideColumns(16); // Items JSON
+
+  const ideas = getOrCreateSheet_(ss, SHEETS.IDEAS, IDEA_HEADERS);
+  const ideaRule = SpreadsheetApp.newDataValidation().requireValueInList(['New', 'Considering', 'Ordered', 'Not now'], true).build();
+  ideas.getRange(2, 8, 1000, 1).setDataValidation(ideaRule);
+
+  const blank = ss.getSheetByName('Sheet1');
+  if (blank &amp;&amp; blank.getLastRow() === 0 &amp;&amp; ss.getSheets().length &gt; 1) ss.deleteSheet(blank);
+
+  ss.toast('Setup complete. Next: Deploy &gt; New deployment &gt; Web app.', CONFIG.LIBRARY_NAME, 10);
+  Logger.log('Setup complete. Next: Deploy &gt; New deployment &gt; Web app.');
+}
+
+function getOrCreateSheet_(ss, name, headers) {
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, headers.length).setValues([headers])
+      .setFontWeight('bold').setBackground('#16365A').setFontColor('#FFFFFF').setWrap(true);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function ss_() {
+  const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (id) return SpreadsheetApp.openById(id);
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('Run setup() first.');
+  return ss;
+}
+
+/* ---------- Data for the page ---------- */
+
+function getLibrary() {
+  const email = currentUser_();
+  const ss = ss_();
+  const inv = ss.getSheetByName(SHEETS.INVENTORY).getDataRange().getValues().slice(1);
+  const out = openCountsByItem_(ss, inv);
+  const items = inv
+    .filter(r =&gt; r[0] &amp;&amp; r[6] !== false)
+    .map(r =&gt; {
+      const stock = stockLevel_(r[2]);
+      const qty = stock ? 1 : (Number(r[2]) || 0);
+      return {
+        id: String(r[0]),
+        name: String(r[1]),
+        qty: qty,
+        supply: !!stock,
+        stock: stock || '',
+        category: String(r[3]),
+        location: String(r[4]),
+        use: String(r[5]),
+        available: stock ? (stock === 'Out' ? 0 : 1) : Math.max(0, qty - (out[String(r[0])] || 0)),
+      };
+    });
+  return { items: items, open: getOpenCheckouts_(ss, inv), email: email, location: CONFIG.LIBRARY_LOCATION };
+}
+
+/** A number means a countable item you lend. Words mean a supply: In stock, Running low, or Out. */
+function stockLevel_(v) {
+  if (typeof v === 'number') return null;
+  const s = String(v).trim().toLowerCase();
+  if (s === '' || !isNaN(Number(s))) return null;
+  if (/out/.test(s)) return 'Out';
+  if (/low/.test(s)) return 'Running low';
+  return 'In stock';
+}
+
+function supplyIds_(inv) {
+  const ids = {};
+  inv.forEach(r =&gt; { if (r[0] &amp;&amp; stockLevel_(r[2])) ids[String(r[0])] = true; });
+  return ids;
+}
+
+function openCountsByItem_(ss, inv) {
+  const rows = ss.getSheetByName(SHEETS.LOG).getDataRange().getValues().slice(1);
+  const counts = {};
+  rows.forEach(r =&gt; {
+    if (OPEN_STATUSES.indexOf(r[14]) === -1) return;
+    let items = parseItems_(r[15]);
+    // Rows typed in by hand (e.g. copied from the paper log): match item names in &quot;Item(s) checked out&quot;.
+    if (!items.length &amp;&amp; r[8]) items = matchItemsByName_(String(r[8]), inv);
+    items.forEach(it =&gt; { counts[it.id] = (counts[it.id] || 0) + it.qty; });
+  });
+  return counts;
+}
+
+function matchItemsByName_(text, inv) {
+  const lower = text.toLowerCase();
+  return inv
+    .filter(r =&gt; r[0] &amp;&amp; r[1] &amp;&amp; lower.indexOf(String(r[1]).toLowerCase()) !== -1)
+    .map(r =&gt; {
+      const m = lower.slice(lower.indexOf(String(r[1]).toLowerCase()) + String(r[1]).length).match(/^\s*[x×]\s*(\d+)/);
+      return { id: String(r[0]), qty: m ? Number(m[1]) : 1 };
+    });
+}
+
+function getOpenCheckouts_(ss, inv) {
+  const rows = ss.getSheetByName(SHEETS.LOG).getDataRange().getValues().slice(1);
+  const supplies = supplyIds_(inv);
+  return rows
+    .filter(r =&gt; r[0] &amp;&amp; (r[14] === 'Requested' || r[14] === 'Sent'))
+    .filter(r =&gt; {
+      // Supplies are kept, not returned: leave out checkouts that were only supplies.
+      let items = parseItems_(r[15]);
+      if (!items.length &amp;&amp; r[8]) items = matchItemsByName_(String(r[8]), inv);
+      return !items.length || items.some(it =&gt; !supplies[it.id]);
+    })
+    .map(r =&gt; ({
+      id: String(r[0]),
+      requester: String(r[2]),
+      teacher: String(r[6]),
+      items: String(r[8]),
+      submitted: r[1] instanceof Date ? Utilities.formatDate(r[1], Session.getScriptTimeZone(), 'M/d') : '',
+    }));
+}
+
+function parseItems_(json) {
+  try { const v = JSON.parse(json || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+}
+
+/* ---------- Submissions ---------- */
+
+function submitCheckout(form) {
+  const f = clean_(form);
+  f.email = currentUser_() || typedEmail_(f.email); // the signed-in account when Google shares it
+  if (!f.requester || !f.teacher || !f.job) throw new Error('Please fill in your name, the teacher or case manager, and the job or task.');
+  if (CHECKOUT_ROLES.indexOf(f.role) === -1) throw new Error('Checkouts are made by a teacher, case manager, or job coach. Please choose your role.');
+  const chosen = (form.items || []).filter(it =&gt; it &amp;&amp; it.id &amp;&amp; Number(it.qty) &gt; 0);
+  if (!chosen.length) throw new Error('Please choose at least one item.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ss_();
+    const lib = {};
+    getLibrary().items.forEach(i =&gt; { lib[i.id] = i; });
+    const items = chosen
+      .filter(it =&gt; lib[it.id])
+      .map(it =&gt; {
+        const L = lib[it.id];
+        if (L.supply) return { id: it.id, name: L.name, qty: 1, supply: true, amount: String(it.amount || '').trim().slice(0, 100) };
+        return { id: it.id, name: L.name, qty: Math.min(Number(it.qty), L.qty) };
+      });
+    if (!items.length) throw new Error('Please choose at least one item.');
+    const itemText = items.map(it =&gt; it.supply
+      ? it.name + ' (supply' + (it.amount ? ': ' + it.amount : '') + ')'
+      : it.name + (it.qty &gt; 1 ? ' x' + it.qty : '')).join(', ');
+    const short = items.filter(it =&gt; it.supply ? lib[it.id].stock === 'Out' : it.qty &gt; lib[it.id].available).map(it =&gt; it.name);
+    const lent = items.filter(it =&gt; !it.supply);
+
+    const id = CONFIG.ID_PREFIX + '-' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyMMdd-HHmmss');
+    const neededBy = f.neededBy ? new Date(f.neededBy + 'T12:00:00') : '';
+    ss.getSheetByName(SHEETS.LOG).appendRow([
+      id, new Date(), f.requester, f.email, f.role, f.building, f.teacher, f.job,
+      itemText, neededBy, '', '', '', f.notes, 'Requested', JSON.stringify(items),
+    ]);
+
+    const lines = [
+      'New checkout request: ' + id,
+      '',
+      'Requester: ' + f.requester + (f.role ? ' (' + f.role + ')' : ''),
+      'Email: ' + (f.email || 'not given'),
+      'Deliver to: ' + (f.building || 'not given'),
+      'Teacher / case manager: ' + f.teacher,
+      'Job / task: ' + f.job,
+      'Item(s): ' + itemText,
+      'Needed by: ' + (f.neededBy || 'not given'),
+      'Notes: ' + (f.notes || 'none'),
+    ];
+    if (short.length) lines.push('', 'Heads up: checked out or out of stock right now: ' + short.join(', '));
+    lines.push('', 'Log: ' + ss.getUrl());
+    notify_(CONFIG.LIBRARY_NAME + ' checkout: ' + itemText, lines.join('\n'), f.email);
+    confirm_(f.email, 'Your ' + CONFIG.LIBRARY_NAME + ' checkout request', [
+      'Thanks, ' + f.requester + '. Your request was received.',
+      '',
+      'Item(s): ' + itemText,
+      (f.building ? 'It will come to ' + f.building + ', or you can pick it up at ' : 'You can pick it up at ') + CONFIG.LIBRARY_LOCATION + '.',
+      lent.length
+        ? 'When you return it, please use the Return tab on the form so we know whether it helped.' + (lent.length &lt; items.length ? ' Supplies are yours to keep.' : '')
+        : 'Supplies are yours to keep, no return needed.',
+    ].join('\n'));
+    return { id: id, items: itemText, short: short };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function submitReturn(form) {
+  const f = clean_(form);
+  f.email = currentUser_() || typedEmail_(f.email); // the signed-in account when Google shares it
+  if (!f.id) throw new Error('Please choose the checkout you are returning.');
+  if (!f.helped) throw new Error('Please tell us whether the support helped.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    const ss = ss_();
+    const sh = ss.getSheetByName(SHEETS.LOG);
+    const ids = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 1).getValues().map(r =&gt; String(r[0]));
+    const idx = ids.indexOf(f.id);
+    if (idx === -1) throw new Error('That checkout could not be found.');
+    const row = idx + 2;
+    const note = [f.notes, f.returnedBy ? '(return from ' + f.returnedBy + ')' : ''].filter(Boolean).join(' ');
+    sh.getRange(row, 12, 1, 4).setValues([[new Date(), f.helped, note, 'Return in transit']]);
+    const items = sh.getRange(row, 9).getValue();
+    notify_(CONFIG.LIBRARY_NAME + ' return: ' + items, [
+      'Return submitted for ' + f.id,
+      'Item(s): ' + items,
+      'Returned by: ' + (f.returnedBy || 'not given'),
+      'Did it help? ' + f.helped,
+      'Note: ' + (f.notes || 'none'),
+      '',
+      'When it arrives, set Status to &quot;Returned&quot; in the log: ' + ss.getUrl(),
+    ].join('\n'));
+    return { id: f.id, items: items };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function submitIdea(form) {
+  const f = clean_(form);
+  f.email = currentUser_() || typedEmail_(f.email); // the signed-in account when Google shares it
+  if (!f.barrier &amp;&amp; !f.idea) throw new Error('Please describe the barrier, question, or idea.');
+  const ss = ss_();
+  ss.getSheetByName(SHEETS.IDEAS).appendRow([new Date(), f.name, f.email, f.type, f.barrier, f.idea, f.link, 'New']);
+  notify_(CONFIG.LIBRARY_NAME + ': ' + (f.type || 'suggestion').toLowerCase() + (f.name ? ' from ' + f.name : ''), [
+    'Type: ' + (f.type || 'Suggestion'),
+    'From: ' + (f.name || 'not given') + (f.email ? ' &lt;' + f.email + '&gt;' : ''),
+    '',
+    'Barrier / question: ' + (f.barrier || '-'),
+    'Idea / item: ' + (f.idea || '-'),
+    'Link: ' + (f.link || '-'),
+    '',
+    'Suggestions sheet: ' + ss.getUrl(),
+  ].join('\n'), f.email);
+  return { ok: true };
+}
+
+/* ---------- Access ---------- */
+
+function allowedDomain_() {
+  if (CONFIG.ALLOWED_DOMAIN) return CONFIG.ALLOWED_DOMAIN.toLowerCase();
+  return Session.getEffectiveUser().getEmail().split('@')[1].toLowerCase();
+}
+
+/**
+ * The signed-in person's email, when Google shares it ('' when it doesn't, for example
+ * on a page deployed from a personal Gmail account). Stops people from outside your
+ * school when SCHOOL_ACCOUNTS_ONLY is true.
+ */
+function currentUser_() {
+  let email = '';
+  try { email = (Session.getActiveUser().getEmail() || '').toLowerCase(); } catch (e) {}
+  const domain = allowedDomain_();
+  if (!CONFIG.SCHOOL_ACCOUNTS_ONLY || domain === 'gmail.com' || domain === 'googlemail.com') return email;
+  if (!email || email.split('@')[1] !== domain) {
+    throw new Error('Please sign in with your school Google account to use ' + CONFIG.LIBRARY_NAME + '.');
+  }
+  return email;
+}
+
+/** An email address typed on the form (used only when Google doesn't share who is signed in). */
+function typedEmail_(v) {
+  const s = String(v || '').trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) ? s : '';
+}
+
+/* ---------- Helpers ---------- */
+
+function clean_(obj) {
+  const out = {};
+  Object.keys(obj || {}).forEach(k =&gt; {
+    if (typeof obj[k] === 'string') out[k] = obj[k].trim().slice(0, 1000);
+  });
+  return out;
+}
+
+function notifyAddress_() {
+  return CONFIG.NOTIFY_EMAIL || Session.getEffectiveUser().getEmail();
+}
+
+function notify_(subject, body, replyTo) {
+  const opts = { name: CONFIG.LIBRARY_NAME };
+  if (replyTo &amp;&amp; /@/.test(replyTo)) opts.replyTo = replyTo;
+  MailApp.sendEmail(notifyAddress_(), subject, body, opts);
+}
+
+function confirm_(to, subject, body) {
+  if (!CONFIG.SEND_CONFIRMATION || !to || !/@/.test(to)) return;
+  try { MailApp.sendEmail(to, subject, body, { name: CONFIG.LIBRARY_NAME, replyTo: notifyAddress_() }); } catch (e) {}
+}
+
+function escapeHtml_(s) {
+  return String(s).replace(/[&amp;&lt;&gt;&quot;']/g, c =&gt; ({ '&amp;': '&amp;amp;', '&lt;': '&amp;lt;', '&gt;': '&amp;gt;', '&quot;': '&amp;quot;', &quot;'&quot;: '&amp;#39;' }[c]));
+}
+</pre><button type="button" data-copy="c0">Copy Code.gs</button></div><div class="prompt code"><div class="pn">Index.html · required: add an HTML file named Index (step 5)</div><pre id="c1">&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;base target=&quot;_top&quot;&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;link rel=&quot;preconnect&quot; href=&quot;https://fonts.googleapis.com&quot;&gt;
+&lt;link rel=&quot;stylesheet&quot; href=&quot;https://fonts.googleapis.com/css2?family=Domine:wght@600;700&amp;family=Nunito+Sans:wght@400;600;700;800&amp;display=swap&quot;&gt;
+&lt;style&gt;
+  :root {
+    --navy:#16365A; --teal:#0E6E7E; --gold:#F0B54A; --light:#F6F8F5; --mist:#E6EFEE;
+    --paper:#FCFDFB; --ink:#16263A; --body:#3E4C59; --line:#CFDEDC; --error:#A3261B;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--light); color:var(--ink); font:17px/1.5 'Nunito Sans', Arial, sans-serif; }
+  header { background:var(--navy); color:var(--light); padding:28px 24px 0; }
+  .wrap { max-width:1100px; margin:0 auto; }
+  .eyebrow { font-size:13px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; color:var(--gold); margin:0 0 6px; }
+  h1 { font-family:'Domine', Georgia, serif; font-size:32px; line-height:1.15; margin:0 0 6px; }
+  header p { color:#C9DCE0; margin:0 0 20px; }
+  nav { display:flex; gap:6px; flex-wrap:wrap; }
+  nav button { font:inherit; font-weight:800; border:0; border-radius:12px 12px 0 0; padding:12px 22px; cursor:pointer;
+    background:#1F4670; color:#C9DCE0; }
+  nav button[aria-selected=&quot;true&quot;] { background:var(--light); color:var(--navy); }
+  main { padding:28px 24px 60px; }
+  h2 { font-family:'Domine', Georgia, serif; font-size:24px; color:var(--navy); margin:0 0 4px; }
+  .hint { color:var(--body); margin:0 0 18px; }
+  .panel[hidden] { display:none; }
+  .card { background:var(--paper); border:2px solid var(--line); border-radius:16px; padding:22px; margin-bottom:20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:14px; }
+  .group { margin-bottom:22px; }
+  .group h3 { font-size:17px; font-weight:800; color:var(--navy); margin:0 0 10px; padding-bottom:6px; border-bottom:2px solid var(--line); }
+  .group.supplies h3 { color:var(--teal); }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px; }
+  .chip { font:inherit; font-size:15px; font-weight:700; border:2px solid var(--line); background:var(--paper); color:var(--body);
+    border-radius:999px; padding:6px 14px; cursor:pointer; }
+  .chip[aria-pressed=&quot;true&quot;] { background:var(--teal); border-color:var(--teal); color:#fff; }
+  .item { background:#fff; border:2px solid var(--line); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; }
+  .item.selected { border-color:var(--teal); box-shadow:0 0 0 3px rgba(14,110,126,.18); }
+  .item img { width:100%; height:130px; object-fit:contain; background:#fff; }
+  .item .body { padding:10px 12px 12px; display:flex; flex-direction:column; gap:4px; flex:1; }
+  .item .name { font-weight:800; line-height:1.25; }
+  .item .use { font-size:14px; color:var(--body); flex:1; }
+  .item .avail { font-size:14px; font-weight:700; color:var(--teal); }
+  .item .avail.none { color:var(--error); }
+  .supply { display:flex; align-items:center; gap:8px; margin:6px 0 0; font-weight:800; color:var(--navy); cursor:pointer; }
+  .supply input { width:22px; height:22px; margin:0; accent-color:var(--teal); }
+  .amount { margin-top:8px; font-size:15px; padding:8px 10px; }
+  .stepper { display:flex; align-items:center; gap:8px; margin-top:6px; }
+  .stepper button { font:inherit; font-weight:800; width:36px; height:36px; border-radius:10px; border:2px solid var(--teal);
+    background:#fff; color:var(--teal); cursor:pointer; }
+  .stepper button:disabled { opacity:.35; cursor:default; }
+  .stepper output { min-width:24px; text-align:center; font-weight:800; }
+  .fields { display:grid; grid-template-columns:repeat(2, 1fr); gap:16px; }
+  .fields .full { grid-column:1 / -1; }
+  label { display:block; font-weight:700; margin-bottom:4px; }
+  label .opt { font-weight:400; color:var(--body); }
+  input, select, textarea { width:100%; font:inherit; padding:10px 12px; border:2px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
+  input:focus, select:focus, textarea:focus, button:focus-visible { outline:3px solid var(--gold); outline-offset:1px; }
+  textarea { min-height:90px; resize:vertical; }
+  .radios { display:flex; gap:10px; flex-wrap:wrap; }
+  .radios label { font-weight:700; border:2px solid var(--line); border-radius:12px; padding:10px 16px; background:#fff; cursor:pointer; margin:0; }
+  .radios input { width:auto; margin-right:6px; }
+  .summary { background:var(--mist); border-radius:12px; padding:12px 16px; margin-bottom:16px; }
+  .primary { font:inherit; font-weight:800; font-size:18px; border:0; border-radius:12px; padding:14px 28px; cursor:pointer;
+    background:var(--navy); color:#fff; }
+  .primary:disabled { opacity:.5; cursor:default; }
+  .msg { margin-top:14px; font-weight:700; }
+  .msg.error { color:var(--error); }
+  .done { background:var(--paper); border:2px solid var(--teal); border-radius:16px; padding:28px; }
+  .done h2 { margin-bottom:8px; }
+  .link { font:inherit; font-weight:800; color:var(--teal); background:none; border:0; padding:0; cursor:pointer; text-decoration:underline; }
+  .loading { color:var(--body); padding:40px 0; }
+  @media (max-width:640px) { .fields { grid-template-columns:1fr; } h1 { font-size:26px; } }
+&lt;/style&gt;
+&lt;?!= include('Images'); ?&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;header&gt;
+  &lt;div class=&quot;wrap&quot;&gt;
+    &lt;? if (config.tagline) { ?&gt;&lt;p class=&quot;eyebrow&quot;&gt;&lt;?= config.tagline ?&gt;&lt;/p&gt;&lt;? } ?&gt;
+    &lt;h1&gt;&lt;?= config.name ?&gt;&lt;/h1&gt;
+    &lt;p&gt;Check out a support, return one, or suggest what we add next.&lt;/p&gt;
+    &lt;nav role=&quot;tablist&quot; aria-label=&quot;What would you like to do?&quot;&gt;
+      &lt;button role=&quot;tab&quot; id=&quot;tab-checkout&quot; aria-controls=&quot;checkout&quot; aria-selected=&quot;true&quot;&gt;Check out&lt;/button&gt;
+      &lt;button role=&quot;tab&quot; id=&quot;tab-return&quot; aria-controls=&quot;return&quot; aria-selected=&quot;false&quot;&gt;Return&lt;/button&gt;
+      &lt;button role=&quot;tab&quot; id=&quot;tab-idea&quot; aria-controls=&quot;idea&quot; aria-selected=&quot;false&quot;&gt;Suggest or ask&lt;/button&gt;
+    &lt;/nav&gt;
+  &lt;/div&gt;
+&lt;/header&gt;
+
+&lt;main class=&quot;wrap&quot;&gt;
+  &lt;p class=&quot;loading&quot; id=&quot;loading&quot;&gt;Loading the library…&lt;/p&gt;
+
+  &lt;!-- CHECK OUT --&gt;
+  &lt;section class=&quot;panel&quot; id=&quot;checkout&quot; role=&quot;tabpanel&quot; aria-labelledby=&quot;tab-checkout&quot; hidden&gt;
+    &lt;form id=&quot;checkoutForm&quot; novalidate&gt;
+      &lt;h2&gt;1. Choose items&lt;/h2&gt;
+      &lt;p class=&quot;hint&quot;&gt;Tap + to add an item. The number shows how many are on the cart right now.&lt;/p&gt;
+      &lt;div class=&quot;filters&quot; id=&quot;filters&quot;&gt;&lt;/div&gt;
+      &lt;div id=&quot;itemGrid&quot;&gt;&lt;/div&gt;
+
+      &lt;h2 style=&quot;margin-top:32px&quot;&gt;2. Tell us about the checkout&lt;/h2&gt;
+      &lt;p class=&quot;hint&quot;&gt;Checkouts are made by a teacher, case manager, or job coach. Please don’t enter full student names. The job or task and the teacher or case manager are enough.&lt;/p&gt;
+      &lt;div class=&quot;card&quot;&gt;
+        &lt;div class=&quot;summary&quot; id=&quot;cartSummary&quot;&gt;No items chosen yet.&lt;/div&gt;
+        &lt;div class=&quot;fields&quot;&gt;
+          &lt;div&gt;&lt;label for=&quot;requester&quot;&gt;Your name&lt;/label&gt;&lt;input id=&quot;requester&quot; name=&quot;requester&quot; required autocomplete=&quot;name&quot;&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;label for=&quot;email&quot;&gt;Signed in as&lt;/label&gt;&lt;input id=&quot;email&quot; name=&quot;email&quot; type=&quot;email&quot; readonly style=&quot;background:#E6EFEE&quot; autocomplete=&quot;email&quot;&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;label for=&quot;role&quot;&gt;Your role&lt;/label&gt;
+            &lt;select id=&quot;role&quot; name=&quot;role&quot; required&gt;&lt;option value=&quot;&quot;&gt;Choose…&lt;/option&gt;&lt;option&gt;Teacher&lt;/option&gt;&lt;option&gt;Case manager&lt;/option&gt;&lt;option&gt;Job coach&lt;/option&gt;&lt;/select&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;label for=&quot;building&quot;&gt;Where should it go? (building or room)&lt;/label&gt;&lt;input id=&quot;building&quot; name=&quot;building&quot; placeholder=&quot;Or write “I’ll pick it up”&quot;&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;label for=&quot;teacher&quot;&gt;Responsible teacher / case manager&lt;/label&gt;&lt;input id=&quot;teacher&quot; name=&quot;teacher&quot; required&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;label for=&quot;neededBy&quot;&gt;Needed by &lt;span class=&quot;opt&quot;&gt;(optional)&lt;/span&gt;&lt;/label&gt;&lt;input id=&quot;neededBy&quot; name=&quot;neededBy&quot; type=&quot;date&quot;&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;job&quot;&gt;Job / task where it will be used&lt;/label&gt;&lt;input id=&quot;job&quot; name=&quot;job&quot; required placeholder=&quot;Example: folding towels at the hotel laundry&quot;&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;notes&quot;&gt;What barrier are you trying to solve? &lt;span class=&quot;opt&quot;&gt;(optional)&lt;/span&gt;&lt;/label&gt;&lt;textarea id=&quot;notes&quot; name=&quot;notes&quot; placeholder=&quot;Example: needs a prompt to know when the break is over&quot;&gt;&lt;/textarea&gt;&lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;button class=&quot;primary&quot; type=&quot;submit&quot;&gt;Send checkout request&lt;/button&gt;
+      &lt;p class=&quot;msg&quot; id=&quot;checkoutMsg&quot; role=&quot;status&quot;&gt;&lt;/p&gt;
+    &lt;/form&gt;
+    &lt;div class=&quot;done&quot; id=&quot;checkoutDone&quot; hidden&gt;&lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;!-- RETURN --&gt;
+  &lt;section class=&quot;panel&quot; id=&quot;return&quot; role=&quot;tabpanel&quot; aria-labelledby=&quot;tab-return&quot; hidden&gt;
+    &lt;form id=&quot;returnForm&quot; novalidate&gt;
+      &lt;h2&gt;Return a support&lt;/h2&gt;
+      &lt;p class=&quot;hint&quot;&gt;Choose the checkout, tell us whether it helped, and bring the item back to &lt;?= config.location ?&gt;.&lt;/p&gt;
+      &lt;div class=&quot;card&quot;&gt;
+        &lt;div class=&quot;fields&quot;&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;returnId&quot;&gt;Which checkout?&lt;/label&gt;&lt;select id=&quot;returnId&quot; name=&quot;id&quot; required&gt;&lt;/select&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;span style=&quot;display:block;font-weight:700;margin-bottom:6px&quot; id=&quot;helpedLabel&quot;&gt;Did this support help?&lt;/span&gt;
+            &lt;div class=&quot;radios&quot; role=&quot;radiogroup&quot; aria-labelledby=&quot;helpedLabel&quot;&gt;
+              &lt;label&gt;&lt;input type=&quot;radio&quot; name=&quot;helped&quot; value=&quot;Yes&quot;&gt;Yes&lt;/label&gt;
+              &lt;label&gt;&lt;input type=&quot;radio&quot; name=&quot;helped&quot; value=&quot;Somewhat&quot;&gt;Somewhat&lt;/label&gt;
+              &lt;label&gt;&lt;input type=&quot;radio&quot; name=&quot;helped&quot; value=&quot;No&quot;&gt;No&lt;/label&gt;
+            &lt;/div&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;label for=&quot;returnedBy&quot;&gt;Your name&lt;/label&gt;&lt;input id=&quot;returnedBy&quot; name=&quot;returnedBy&quot; autocomplete=&quot;name&quot;&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;returnNotes&quot;&gt;What changed? &lt;span class=&quot;opt&quot;&gt;(optional)&lt;/span&gt;&lt;/label&gt;&lt;textarea id=&quot;returnNotes&quot; name=&quot;notes&quot; placeholder=&quot;Example: fewer prompts to return from break; student liked it and wants to keep using one&quot;&gt;&lt;/textarea&gt;&lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;button class=&quot;primary&quot; type=&quot;submit&quot;&gt;Submit return&lt;/button&gt;
+      &lt;p class=&quot;msg&quot; id=&quot;returnMsg&quot; role=&quot;status&quot;&gt;&lt;/p&gt;
+    &lt;/form&gt;
+    &lt;div class=&quot;done&quot; id=&quot;returnDone&quot; hidden&gt;&lt;/div&gt;
+  &lt;/section&gt;
+
+  &lt;!-- SUGGEST --&gt;
+  &lt;section class=&quot;panel&quot; id=&quot;idea&quot; role=&quot;tabpanel&quot; aria-labelledby=&quot;tab-idea&quot; hidden&gt;
+    &lt;form id=&quot;ideaForm&quot; novalidate&gt;
+      &lt;h2&gt;Suggest an item or ask a question&lt;/h2&gt;
+      &lt;p class=&quot;hint&quot;&gt;The library grows from what you see at job sites. Barriers without a solution yet are welcome too.&lt;/p&gt;
+      &lt;div class=&quot;card&quot;&gt;
+        &lt;div class=&quot;fields&quot;&gt;
+          &lt;div&gt;&lt;label for=&quot;ideaName&quot;&gt;Your name&lt;/label&gt;&lt;input id=&quot;ideaName&quot; name=&quot;name&quot; autocomplete=&quot;name&quot;&gt;&lt;/div&gt;
+          &lt;div&gt;&lt;label for=&quot;ideaEmail&quot;&gt;Signed in as&lt;/label&gt;&lt;input id=&quot;ideaEmail&quot; name=&quot;email&quot; type=&quot;email&quot; readonly style=&quot;background:#E6EFEE&quot; autocomplete=&quot;email&quot;&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;ideaType&quot;&gt;This is a…&lt;/label&gt;
+            &lt;select id=&quot;ideaType&quot; name=&quot;type&quot;&gt;&lt;option&gt;Suggestion for a new item&lt;/option&gt;&lt;option&gt;Barrier I’m seeing&lt;/option&gt;&lt;option&gt;Something that worked&lt;/option&gt;&lt;option&gt;Question&lt;/option&gt;&lt;/select&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;barrier&quot;&gt;What’s the barrier or question?&lt;/label&gt;&lt;textarea id=&quot;barrier&quot; name=&quot;barrier&quot; placeholder=&quot;Example: students lose track of which carts they’ve already stocked&quot;&gt;&lt;/textarea&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;ideaText&quot;&gt;Idea or item &lt;span class=&quot;opt&quot;&gt;(optional)&lt;/span&gt;&lt;/label&gt;&lt;textarea id=&quot;ideaText&quot; name=&quot;idea&quot;&gt;&lt;/textarea&gt;&lt;/div&gt;
+          &lt;div class=&quot;full&quot;&gt;&lt;label for=&quot;ideaLink&quot;&gt;Link to a product &lt;span class=&quot;opt&quot;&gt;(optional)&lt;/span&gt;&lt;/label&gt;&lt;input id=&quot;ideaLink&quot; name=&quot;link&quot; type=&quot;url&quot; placeholder=&quot;https://&quot;&gt;&lt;/div&gt;
+        &lt;/div&gt;
+      &lt;/div&gt;
+      &lt;button class=&quot;primary&quot; type=&quot;submit&quot;&gt;Send&lt;/button&gt;
+      &lt;p class=&quot;msg&quot; id=&quot;ideaMsg&quot; role=&quot;status&quot;&gt;&lt;/p&gt;
+    &lt;/form&gt;
+    &lt;div class=&quot;done&quot; id=&quot;ideaDone&quot; hidden&gt;&lt;/div&gt;
+  &lt;/section&gt;
+&lt;/main&gt;
+
+&lt;script&gt;
+  const state = { items: [], open: [], cart: {}, amount: {}, filter: 'All', location: '' };
+  const $ = id =&gt; document.getElementById(id);
+  const esc = s =&gt; String(s).replace(/[&amp;&lt;&gt;&quot;']/g, c =&gt; ({'&amp;':'&amp;amp;','&lt;':'&amp;lt;','&gt;':'&amp;gt;','&quot;':'&amp;quot;',&quot;'&quot;:'&amp;#39;'}[c]));
+
+  // Tabs
+  const tabs = ['checkout', 'return', 'idea'];
+  function showTab(name) {
+    tabs.forEach(t =&gt; {
+      $('tab-' + t).setAttribute('aria-selected', t === name);
+      $(t).hidden = t !== name;
+    });
+  }
+  tabs.forEach(t =&gt; $('tab-' + t).addEventListener('click', () =&gt; showTab(t)));
+
+  function load() {
+    google.script.run
+      .withSuccessHandler(data =&gt; {
+        state.items = data.items; state.open = data.open; state.location = data.location;
+        ['email', 'ideaEmail'].forEach(id =&gt; {
+          const box = $(id);
+          if (data.email) { box.value = data.email; return; }
+          // Google didn't share who is signed in (common on a personal Gmail deploy): let them type it.
+          box.readOnly = false; box.style.background = ''; box.placeholder = 'you@school.org';
+          document.querySelector(`label[for=&quot;${id}&quot;]`).innerHTML = 'Your email &lt;span class=&quot;opt&quot;&gt;(optional)&lt;/span&gt;';
+        });
+        $('loading').hidden = true;
+        renderFilters(); renderItems(); renderSummary(); renderOpen();
+        if (!tabs.some(t =&gt; !$(t).hidden)) showTab('checkout');
+      })
+      .withFailureHandler(err =&gt; { $('loading').textContent = 'Sorry, the library could not load: ' + err.message; })
+      .getLibrary();
+  }
+
+  function renderFilters() {
+    const cats = ['All'].concat([...new Set(state.items.map(i =&gt; i.category))]);
+    $('filters').innerHTML = cats.map(c =&gt;
+      `&lt;button type=&quot;button&quot; class=&quot;chip&quot; aria-pressed=&quot;${c === state.filter}&quot; data-cat=&quot;${esc(c)}&quot;&gt;${esc(c)}&lt;/button&gt;`).join('');
+    $('filters').querySelectorAll('.chip').forEach(b =&gt; b.onclick = () =&gt; { state.filter = b.dataset.cat; renderFilters(); renderItems(); });
+  }
+
+  // Similar items are shown together. Items added to the sheet later are placed by their name
+  // (a name with &quot;timer&quot; joins Timers, and so on), or under &quot;More tools&quot;. Supplies are always last.
+  const GROUPS = [
+    { name: 'Timers', ids: ['vtimer', 'vibe', 'pomo', 'tactile'], match: /timer|clock|watch/i },
+    { name: 'Whiteboards &amp; checklists', ids: ['board5', 'board11', 'magwb'], match: /board|checklist|schedule/i },
+    { name: 'Talking &amp; switches', ids: ['gotalk', 'switch', 'recorder'], match: /talk|switch|button|record|voice/i },
+    { name: 'Seeing, labels &amp; pictures', ids: ['magnifier', 'labeler', 'printer'], match: /magnif|label|print|camera|photo/i },
+    { name: 'Counting &amp; math', ids: ['calc', 'tally'], match: /calc|count|tally|scale/i },
+    { name: 'Hands-on task tools', ids: ['jig', 'bagholder'], match: /jig|fold|holder|sort|tray/i },
+    { name: 'Sound, comfort &amp; reach', ids: ['headphones', 'mat', 'stool'], match: /head|ear|noise|mat|stool|seat|chair/i },
+    { name: 'More tools', ids: [], match: null },
+  ];
+  function groupOf(i) {
+    if (i.supply) return 'Supplies (yours to keep)';
+    const byId = GROUPS.find(g =&gt; g.ids.includes(i.id));
+    if (byId) return byId.name;
+    const byName = GROUPS.find(g =&gt; g.match &amp;&amp; g.match.test(i.name));
+    return byName ? byName.name : 'More tools';
+  }
+  function orderIn(i, g) { const k = (GROUPS.find(x =&gt; x.name === g) || { ids: [] }).ids.indexOf(i.id); return k &lt; 0 ? 99 : k; }
+
+  function renderItems() {
+    const list = state.items.filter(i =&gt; state.filter === 'All' || i.category === state.filter);
+    const names = GROUPS.map(g =&gt; g.name).concat(['Supplies (yours to keep)']);
+    $('itemGrid').innerHTML = names.map(g =&gt; {
+      const inGroup = list.filter(i =&gt; groupOf(i) === g).sort((a, b) =&gt; orderIn(a, g) - orderIn(b, g));
+      if (!inGroup.length) return '';
+      return `&lt;section class=&quot;group ${g.startsWith('Supplies') ? 'supplies' : ''}&quot;&gt;&lt;h3&gt;${esc(g)}&lt;/h3&gt;&lt;div class=&quot;grid&quot;&gt;${inGroup.map(itemCard).join('')}&lt;/div&gt;&lt;/section&gt;`;
+    }).join('');
+    wireItems();
+  }
+
+  function itemCard(i) {
+      const n = state.cart[i.id] || 0;
+      const img = (typeof WW_IMAGES !== 'undefined' ? WW_IMAGES : {})[i.id];
+      const avail = i.supply
+        ? (i.stock === 'Out' ? 'Supply · out of stock. You can still request it.' : `Supply · ${i.stock.toLowerCase()}. Yours to keep.`)
+        : (i.available &gt; 0 ? `${i.available} of ${i.qty} available` : 'All checked out. You can still request it.');
+      const control = i.supply
+        ? `&lt;label class=&quot;supply&quot;&gt;&lt;input type=&quot;checkbox&quot; data-supply=&quot;${esc(i.id)}&quot; ${n ? 'checked' : ''}&gt;Request some&lt;/label&gt;
+           ${n ? `&lt;input class=&quot;amount&quot; data-amount=&quot;${esc(i.id)}&quot; value=&quot;${esc(state.amount[i.id] || '')}&quot; placeholder=&quot;How much? e.g. a 2-foot strip&quot; aria-label=&quot;How much ${esc(i.name)}&quot;&gt;` : ''}`
+        : `&lt;div class=&quot;stepper&quot;&gt;
+            &lt;button type=&quot;button&quot; data-id=&quot;${esc(i.id)}&quot; data-d=&quot;-1&quot; aria-label=&quot;Remove one ${esc(i.name)}&quot; ${n ? '' : 'disabled'}&gt;−&lt;/button&gt;
+            &lt;output aria-live=&quot;polite&quot;&gt;${n}&lt;/output&gt;
+            &lt;button type=&quot;button&quot; data-id=&quot;${esc(i.id)}&quot; data-d=&quot;1&quot; aria-label=&quot;Add one ${esc(i.name)}&quot; ${n &gt;= i.qty ? 'disabled' : ''}&gt;+&lt;/button&gt;
+          &lt;/div&gt;`;
+      return `&lt;div class=&quot;item ${n ? 'selected' : ''}&quot;&gt;
+        ${img ? `&lt;img src=&quot;${img}&quot; alt=&quot;${esc(i.name)}&quot;&gt;` : ''}
+        &lt;div class=&quot;body&quot;&gt;
+          &lt;span class=&quot;name&quot;&gt;${esc(i.name)}&lt;/span&gt;
+          &lt;span class=&quot;use&quot;&gt;${esc(i.use)}&lt;/span&gt;
+          &lt;span class=&quot;avail ${i.available ? '' : 'none'}&quot;&gt;${avail}&lt;/span&gt;
+          ${control}
+        &lt;/div&gt;&lt;/div&gt;`;
+  }
+
+  function wireItems() {
+    $('itemGrid').querySelectorAll('.stepper button').forEach(b =&gt; b.onclick = () =&gt; {
+      const id = b.dataset.id, item = state.items.find(x =&gt; x.id === id);
+      const n = Math.max(0, Math.min(item.qty, (state.cart[id] || 0) + Number(b.dataset.d)));
+      if (n) state.cart[id] = n; else delete state.cart[id];
+      renderItems(); renderSummary();
+    });
+    $('itemGrid').querySelectorAll('[data-supply]').forEach(cb =&gt; cb.onchange = () =&gt; {
+      const id = cb.dataset.supply;
+      if (cb.checked) state.cart[id] = 1; else { delete state.cart[id]; delete state.amount[id]; }
+      renderItems(); renderSummary();
+      if (cb.checked) { const a = $('itemGrid').querySelector(`[data-amount=&quot;${id}&quot;]`); if (a) a.focus(); }
+    });
+    $('itemGrid').querySelectorAll('[data-amount]').forEach(inp =&gt; inp.oninput = () =&gt; {
+      state.amount[inp.dataset.amount] = inp.value; renderSummary();
+    });
+  }
+
+  function cartList() {
+    return Object.keys(state.cart).map(id =&gt; {
+      const item = state.items.find(i =&gt; i.id === id);
+      return { id, qty: state.cart[id], name: item.name, supply: !!item.supply, amount: state.amount[id] || '' };
+    });
+  }
+
+  function renderSummary() {
+    const c = cartList();
+    $('cartSummary').innerHTML = c.length
+      ? '&lt;b&gt;Checking out:&lt;/b&gt; ' + c.map(x =&gt; esc(x.name) + (x.supply ? ' (supply' + (x.amount ? ': ' + esc(x.amount) : '') + ')' : (x.qty &gt; 1 ? ' × ' + x.qty : ''))).join(', ')
+      : 'No items chosen yet.';
+  }
+
+  function renderOpen() {
+    const opts = state.open.map(o =&gt;
+      `&lt;option value=&quot;${esc(o.id)}&quot;&gt;${esc(o.items)} · ${esc(o.requester)}${o.teacher ? ' for ' + esc(o.teacher) : ''}${o.submitted ? ' · ' + esc(o.submitted) : ''}&lt;/option&gt;`);
+    $('returnId').innerHTML = opts.length ? '&lt;option value=&quot;&quot;&gt;Choose…&lt;/option&gt;' + opts.join('') : '&lt;option value=&quot;&quot;&gt;No open checkouts right now&lt;/option&gt;';
+  }
+
+  function formData(form) {
+    const data = {};
+    new FormData(form).forEach((v, k) =&gt; { data[k] = String(v); });
+    return data;
+  }
+
+  function submit(form, msgEl, fn, payload, onDone) {
+    const btn = form.querySelector('.primary');
+    btn.disabled = true; msgEl.className = 'msg'; msgEl.textContent = 'Sending…';
+    google.script.run
+      .withSuccessHandler(res =&gt; { btn.disabled = false; msgEl.textContent = ''; onDone(res); })
+      .withFailureHandler(err =&gt; { btn.disabled = false; msgEl.className = 'msg error'; msgEl.textContent = err.message; })[fn](payload);
+  }
+
+  function showDone(formId, doneId, html) {
+    $(formId).hidden = true;
+    const d = $(doneId); d.innerHTML = html + '&lt;p style=&quot;margin-top:16px&quot;&gt;&lt;button class=&quot;link&quot; type=&quot;button&quot;&gt;Submit another&lt;/button&gt;&lt;/p&gt;'; d.hidden = false;
+    d.querySelector('.link').onclick = () =&gt; { d.hidden = true; $(formId).hidden = false; $(formId).reset(); state.cart = {}; state.amount = {}; load(); };
+    d.focus &amp;&amp; d.setAttribute('tabindex', '-1'); d.focus();
+  }
+
+  $('checkoutForm').addEventListener('submit', e =&gt; {
+    e.preventDefault();
+    const data = formData(e.target); data.items = cartList();
+    if (!data.items.length) { $('checkoutMsg').className = 'msg error'; $('checkoutMsg').textContent = 'Please choose at least one item above.'; return; }
+    submit(e.target, $('checkoutMsg'), 'submitCheckout', data, res =&gt; showDone('checkoutForm', 'checkoutDone',
+      `&lt;p class=&quot;eyebrow&quot; style=&quot;color:var(--teal)&quot;&gt;Request sent · ${esc(res.id)}&lt;/p&gt;&lt;h2&gt;Thanks! Your request is in.&lt;/h2&gt;
+       &lt;p&gt;${esc(res.items)}&lt;/p&gt;
+       &lt;p&gt;It will come to you, or you can pick it up at ${esc(state.location)}. You’ll get an email copy if your email is on the form.&lt;/p&gt;
+       ${res.short.length ? `&lt;p&gt;&lt;b&gt;Heads up:&lt;/b&gt; ${esc(res.short.join(', '))} is checked out or out of stock right now. You’ll get it when it’s available.&lt;/p&gt;` : ''}`));
+  });
+
+  $('returnForm').addEventListener('submit', e =&gt; {
+    e.preventDefault();
+    submit(e.target, $('returnMsg'), 'submitReturn', formData(e.target), res =&gt; showDone('returnForm', 'returnDone',
+      `&lt;p class=&quot;eyebrow&quot; style=&quot;color:var(--teal)&quot;&gt;Return logged&lt;/p&gt;&lt;h2&gt;Thank you!&lt;/h2&gt;
+       &lt;p&gt;${esc(res.items)}&lt;/p&gt;&lt;p&gt;Please bring it back to ${esc(state.location)}. Your feedback helps decide what stays in the library.&lt;/p&gt;`));
+  });
+
+  $('ideaForm').addEventListener('submit', e =&gt; {
+    e.preventDefault();
+    submit(e.target, $('ideaMsg'), 'submitIdea', formData(e.target), () =&gt; showDone('ideaForm', 'ideaDone',
+      `&lt;p class=&quot;eyebrow&quot; style=&quot;color:var(--teal)&quot;&gt;Sent&lt;/p&gt;&lt;h2&gt;Thanks for the idea!&lt;/h2&gt;&lt;p&gt;I’ll follow up if I have questions.&lt;/p&gt;`));
+  });
+
+  load();
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</pre><button type="button" data-copy="c1">Copy Index.html</button></div><div class="prompt code"><div class="pn">Images.html · optional: add an HTML file named Images, for pictures (page 11)</div><pre id="c2">&lt;script&gt;
+// OPTIONAL: pictures for your items. You can skip this file; items show without pictures.
+//
+// Each line is:  &quot;Item ID from the Inventory tab&quot;: &quot;web address of the picture&quot;,
+// Use your own photos, or pictures you have permission to use.
+//
+// To use your own photo from Google Drive:
+//   1. Upload the photo to Drive. Right-click it &gt; Share &gt; General access: &quot;Anyone with the link&quot;.
+//   2. Click &quot;Copy link&quot;. The link looks like https://drive.google.com/file/d/LONG-ID/view
+//   3. Copy the LONG-ID part and put it in this address:
+//      https://drive.google.com/thumbnail?id=LONG-ID&amp;sz=w400
+// After you change this file, make a new version: Deploy &gt; Manage deployments &gt; pencil &gt; New version.
+const WW_IMAGES = {
+  // &quot;headphones&quot;: &quot;https://drive.google.com/thumbnail?id=LONG-ID&amp;sz=w400&quot;,
+  // &quot;jig&quot;: &quot;https://drive.google.com/thumbnail?id=ANOTHER-ID&amp;sz=w400&quot;,
+};
+&lt;/script&gt;
+</pre><button type="button" data-copy="c2">Copy Images.html</button></div><div class="prompt code"><div class="pn">SampleData.gs · optional: add a Script file named SampleData, for pretend checkouts (page 5)</div><pre id="c3">/**
+ * OPTIONAL: pretend checkouts so you can try the page before you use it for real.
+ * Run setup first. Then choose addSampleData in the menu at the top and click Run.
+ * When you're done trying it, choose removeSampleData and click Run.
+ * Everyone here is made up. The sample checkouts use items from the starter list.
+ */
+function addSampleData() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const log = ss.getSheetByName(SHEETS.LOG);
+  const ideas = ss.getSheetByName(SHEETS.IDEAS);
+  if (!log || !ideas) throw new Error('Run setup() first.');
+
+  const day = n =&gt; { const d = new Date(); d.setDate(d.getDate() - n); d.setHours(12, 0, 0, 0); return d; };
+  const it = (id, name, qty) =&gt; ({ id: id, name: name, qty: qty || 1 });
+  const rows = [
+    // [id, submitted, requester, email, role, building, teacher, job, item text, needed by, date out, date returned, helped?, note, status, items]
+    ['LL-SAMPLE-01', day(12), 'Alex Rivera', 'arivera.sample@example.org', 'Job coach', 'Room 104', 'Ms. Patel', 'Retail store: folding shirts',
+      'Clothes-folding jig', day(9), day(10), day(2), 'Yes', 'Student folded a full table on her own by day 3.', 'Returned', [it('jig', 'Clothes-folding jig')]],
+    ['LL-SAMPLE-02', day(6), 'Jordan Lee', 'jlee.sample@example.org', 'Teacher', 'North High, Room 210', 'Mr. Okafor', 'Grocery stocking',
+      'Vibrating timer, Visual timer (black)', day(4), day(5), '', '', 'Ending breaks on time', 'Sent', [it('vibe', 'Vibrating timer'), it('vtimer', 'Visual timer (black)')]],
+    ['LL-SAMPLE-03', day(3), 'Sam Torres', 'storres.sample@example.org', 'Case manager', 'Transition office', 'Ms. Patel', 'Office mailroom',
+      '5 x 7 dry-erase board x2, Velcro (supply: two 12-inch strips)', day(1), day(2), '', '', 'Picture checklist at the sorting station', 'Sent',
+      [it('board5', '5 x 7 dry-erase board', 2), { id: 'velcro', name: 'Velcro', qty: 1, supply: true, amount: 'two 12-inch strips' }]],
+    ['LL-SAMPLE-04', day(1), 'Casey Morgan', 'cmorgan.sample@example.org', 'Job coach', 'Room 104', 'Mr. Okafor', 'Restaurant dish room',
+      'Noise-cancelling headphones x2', day(-2), '', '', '', 'Loud dish room; check site safety rules first', 'Requested', [it('headphones', 'Noise-cancelling headphones', 2)]],
+  ];
+  rows.forEach(r =&gt; {
+    if (r.length !== 16) throw new Error('Sample row ' + r[0] + ' has ' + r.length + ' cells, expected 16.');
+    r[15] = JSON.stringify(r[15]); log.appendRow(r);
+  });
+
+  ideas.appendRow([day(4), 'Jordan Lee', 'jlee.sample@example.org', 'Suggestion',
+    'Student loses track of which aisle is next when stocking.', 'Color-coded aisle cards on a lanyard', '', 'New']);
+  ideas.appendRow([day(8), 'Alex Rivera', 'arivera.sample@example.org', 'Question',
+    'Can the label maker go to two sites in the same week?', '', '', 'Considering']);
+
+  ss.toast('Sample checkouts and suggestions added. Run removeSampleData when you are done trying it.', 'Sample data', 10);
+}
+
+/** Deletes the sample rows that addSampleData added. Your own rows are not touched. */
+function removeSampleData() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  [[SHEETS.LOG, r =&gt; String(r[0]).indexOf('LL-SAMPLE-') === 0],
+   [SHEETS.IDEAS, r =&gt; /\.sample@example\.org$/.test(String(r[2]))]].forEach(([name, isSample]) =&gt; {
+    const sh = ss.getSheetByName(name);
+    if (!sh || sh.getLastRow() &lt; 2) return;
+    const rows = sh.getRange(2, 1, sh.getLastRow() - 1, sh.getLastColumn()).getValues();
+    for (let i = rows.length - 1; i &gt;= 0; i--) if (isSample(rows[i])) sh.deleteRow(i + 2);
+  });
+  ss.toast('Sample rows removed.', 'Sample data', 8);
+}
+</pre><button type="button" data-copy="c3">Copy SampleData.gs</button></div>
+      <h2>The exact prompt</h2>
+      <p class="sub">The example prompts from the video. Paste into any AI chat assistant and change the details to fit your class.</p>
+      <div class="prompt"><div class="pn">Make it yours: turn it into a task box library (paste your Code.gs and Index.html under it)</div><p id="p0">I have a Google Apps Script checkout app for lending items to other staff. The two files are pasted below (Code.gs and Index.html). Right now it lends workplace supports like timers and dry-erase boards.
+
+I want to use it for a lending library of TASK BOXES instead, for other teachers in my building. Please:
+1. Replace the starter item list (STARTER_ITEMS in Code.gs) with 10 made-up task boxes, such as color sorting, matching pictures, counting to 10, and building words. Keep the same columns.
+2. Replace the item groups (GROUPS in Index.html) with: Fine motor, Matching and sorting, Math, Literacy.
+3. Change the wording on the page from job sites and workplace supports to lending task boxes to teachers. Keep it short and plain.
+4. Keep everything else working exactly the same.
+
+Give me the complete new Code.gs and the complete new Index.html, each in its own code block, so I can replace each file. Don't leave anything out or write &quot;rest unchanged.&quot;</p><button type="button" data-copy="p0">Copy prompt</button></div></main>
+<footer><p>The apps run entirely in your browser. Nothing you type is sent anywhere, and nothing about students is collected.</p>
+<p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p>
+<p class="social">Follow along: <a href="https://www.youtube.com/@small.useful.things" rel="me">YouTube</a> · <a href="https://www.instagram.com/small.useful.things/" rel="me">Instagram</a> · <a href="https://www.pinterest.com/smallusefulthings/" rel="me">Pinterest</a></p>
+<p>Questions or ideas? <a href="mailto:hello@smallusefulthings.me">hello@smallusefulthings.me</a></p></footer>
+<script>document.querySelectorAll('[data-copy]').forEach(b=>{b.dataset.label=b.textContent;b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent=b.dataset.label||'Copy prompt',2000);})});</script>
+<script>document.querySelectorAll('.filter button').forEach(b=>b.addEventListener('click',()=>{const t=b.dataset.t;document.querySelectorAll('.filter button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.card').forEach(c=>c.hidden=!!t&&!c.dataset.topics.split('|').includes(t));document.querySelectorAll('main section').forEach(sec=>sec.hidden=![...sec.querySelectorAll('.card')].some(c=>!c.hidden));}));</script>
+</body></html>
