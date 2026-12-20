@@ -1,0 +1,1014 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="p:domain_verify" content="4d648ba9ad21ebe0377ff27ae598f18b"/>
+<title>An iPad Time Clock That Does Payroll | Small Useful Things</title><meta name="description" content="A free time clock kiosk for an iPad: students tap their picture to clock in and out, and every Saturday a script makes payroll and printable mock paychecks (hours, taxes, savings, net pay). You get an email when someone forgets to clock out. It runs on Google Sheets and Drive you already have. Copy the files below, then follow the step-by-step setup guide (no coding experience needed).">
+<link rel="stylesheet" href="../assets/style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✏️</text></svg>">
+</head><body>
+<header class="top"><a class="brand" href="../">✏️ Small Useful Things</a></header>
+<main><p class="back"><a href="../">← All freebies</a></p>
+      <h1>An iPad Time Clock That Does Payroll</h1><p class="lead">A free time clock kiosk for an iPad: students tap their picture to clock in and out, and every Saturday a script makes payroll and printable mock paychecks (hours, taxes, savings, net pay). You get an email when someone forgets to clock out. It runs on Google Sheets and Drive you already have. Copy the files below, then follow the step-by-step setup guide (no coding experience needed).</p><div class="topics"><span>Special Education</span><span>Transition &amp; Life Skills</span><span>Any Classroom</span></div>
+      <img class="hero-img" src="../img/ipad-time-clock.jpg" alt="">
+      <div class="get"><a class="btn" href="../files/ipad-time-clock.pdf" download>⬇️ Download the free PDF</a></div>
+      <h2>The code</h2><p class="sub">Copy each file into Apps Script, exactly as it is. The setup guide PDF walks you through it.</p>
+      <div class="prompt code"><div class="pn">Code.gs · required: paste over everything in Code.gs (setup guide page 3)</div><pre id="c0">/**
+ * Classroom Time Clock + Payroll
+ * -------------------------------------------------------------
+ * One Apps Script project that:
+ *   1. Serves the iPad &quot;Time Clock&quot; kiosk (Kiosk.html)
+ *   2. Calculates weekly payroll (mock paychecks for learning, not real pay)
+ *   3. Makes one PDF of paychecks in the shared payroll folder
+ *   4. Emails you about missed clock-outs at the end of the day
+ *
+ * Only the CONFIG section should need editing.
+ */
+
+// ============================ CONFIG ============================
+const CONFIG = {
+  // Your files: paste each ID between the quotes (setup guide page 4)
+  TIMECLOCK_SPREADSHEET_ID: 'PASTE_TIME_CLOCK_SHEET_ID_HERE',
+  FORM_TAB: '',                     // Used a Google Form before? Put its tab name here (like 'Form Responses 1') and those rows count too
+  KIOSK_TAB: 'Kiosk Punches',       // created automatically; the kiosk writes here
+  ROSTER_SPREADSHEET_ID: 'PASTE_ROSTER_SHEET_ID_HERE',
+  ROSTER_TAB: 'Sheet1',             // Column A = student, Column B = teacher
+  PAYROLL_FOLDER_ID: 'PASTE_PAYROLL_FOLDER_ID_HERE', // payroll sheets + paycheck PDFs go here
+
+  // Private Drive folder with student photos (optional: Building.jpg, Van.jpg, Logo.png)
+  PHOTOS_FOLDER_ID: 'PASTE_PHOTOS_FOLDER_ID_HERE',
+
+  // Optional 4-digit PIN needed once on the iPad. Leave '' for no PIN.
+  KIOSK_PIN: '',
+
+  // Missed-punch email. Leave ALERT_EMAIL '' to send it to yourself.
+  ALERT_EMAIL: '',
+  ALERT_HOUR: 15,                   // about 3 PM (Google runs it sometime in that hour)
+
+  // Pay rules
+  PAY_RATE: 10,
+  STATE_TAX: 0.031,
+  FED_TAX: 0.10,
+  FICA: 0.0765,
+  SAVINGS: 0.20,
+
+  SCHOOL_YEAR: '2026-2027',
+  PROGRAM_NAME: 'Work Experience Program',
+};
+// ================================================================
+
+// Same wording as the Google Form, so old and new rows look alike.
+const ACTION_IN = 'Clock in - I am beginning my work shift.';
+const ACTION_OUT = 'Clock out - my work shift is over!';
+const PLACE_BUILDING = 'Working in the building';
+const PLACE_COMMUNITY = 'Leaving the building to work in the community';
+const RATINGS = ['Great', 'OK', 'Bad'];
+const KIOSK_HEADERS = ['Timestamp', 'WHO are you?', 'Select action:', 'Where are you working?', 'How was work today?'];
+
+// ======================= KIOSK (web app) ========================
+
+function doGet() {
+  return HtmlService.createHtmlOutputFromFile('Kiosk')
+    .setTitle('Time Clock')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no')
+    .addMetaTag('apple-mobile-web-app-capable', 'yes');
+}
+
+/** Everything the kiosk needs when it loads: students (A–Z), photos, who is clocked in. */
+function getKioskData(pin) {
+  checkPin_(pin);
+  const roster = getRoster_(false);
+  const photos = getPhotoMap_();
+  return {
+    students: roster.map(r =&gt; ({ name: r.name, photo: photos[photoKey_(r.name)] || null })),
+    status: getTodayStatus_(),
+    buildingPhoto: photos['building'] || null,
+    vanPhoto: photos['van'] || null,
+    logo: photos['logo'] || null,
+    program: CONFIG.PROGRAM_NAME,
+  };
+}
+
+/** Light refresh: who is clocked in right now (name -&gt; &quot;9:49 AM&quot;). */
+function getStatus(pin) {
+  checkPin_(pin);
+  return getTodayStatus_();
+}
+
+/**
+ * Record a punch. kind = 'in' | 'out'.
+ * choice = 'building' | 'community' for in, 'Great' | 'OK' | 'Bad' for out.
+ * The server double-checks the student's status, so a double clock-in can't happen.
+ */
+function recordPunch(pin, name, kind, choice) {
+  checkPin_(pin);
+  if (!getRoster_(false).some(r =&gt; r.name === name)) throw new Error('That student is not on the roster.');
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(15000);
+  try {
+    const status = getTodayStatus_();
+    const isIn = Object.prototype.hasOwnProperty.call(status, name);
+    if (kind === 'in' &amp;&amp; isIn) {
+      return { ok: false, message: 'You are already clocked in (since ' + status[name] + ').', status: status };
+    }
+    if (kind === 'out' &amp;&amp; !isIn) {
+      return { ok: false, message: 'You are not clocked in yet today.', status: status };
+    }
+
+    const now = new Date();
+    const sheet = getKioskSheet_();
+    if (kind === 'in') {
+      sheet.appendRow([now, name, ACTION_IN, choice === 'community' ? PLACE_COMMUNITY : PLACE_BUILDING, '']);
+    } else {
+      sheet.appendRow([now, name, ACTION_OUT, '', RATINGS.indexOf(choice) &gt;= 0 ? choice : '']);
+    }
+    SpreadsheetApp.flush();
+    return { ok: true, time: Utilities.formatDate(now, tz_(), 'h:mm a'), status: getTodayStatus_() };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function checkPin_(pin) {
+  if (CONFIG.KIOSK_PIN &amp;&amp; String(pin || '') !== String(CONFIG.KIOSK_PIN)) {
+    throw new Error('PIN_REQUIRED');
+  }
+}
+
+// ========================== PAYROLL =============================
+
+/** Weekly trigger runs this. Covers Monday–Friday of the most recent week. */
+function calculatePayroll() {
+  runPayroll_(null);
+}
+
+/**
+ * Re-run payroll for a past week (for example to redo a week or to test).
+ * Change the date to that week's Friday, then click Run.
+ */
+function rerunPayrollForWeekEnding() {
+  runPayroll_('12/11/2026');
+}
+
+function runPayroll_(fridayText) {
+  const tz = tz_();
+  let lastFriday;
+  if (fridayText) {
+    const p = String(fridayText).split('/');
+    lastFriday = new Date(Number(p[2]), Number(p[0]) - 1, Number(p[1]));
+  } else {
+    const today = new Date();
+    lastFriday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - (today.getDay() + 2) % 7);
+  }
+  lastFriday.setHours(23, 59, 59, 999);
+  const lastMonday = new Date(lastFriday.getFullYear(), lastFriday.getMonth(), lastFriday.getDate() - 4);
+  lastMonday.setHours(0, 0, 0, 0);
+
+  const weekEnding = Utilities.formatDate(lastFriday, tz, 'MM/dd/yyyy');
+  const weekEndingForFile = Utilities.formatDate(lastFriday, tz, 'MM-dd-yyyy');
+
+  // FIX: a week with no punches (breaks) used to crash and leave a stray file.
+  const punches = getAllPunches_(lastMonday, lastFriday);
+  if (punches.length === 0) {
+    Logger.log('No clock-ins for the week ending ' + weekEnding + '. Nothing to do.');
+    return;
+  }
+
+  const teacherOf = {};
+  getRoster_(true).forEach(r =&gt; { teacherOf[r.name] = r.teacher; });
+
+  const byStudent = {};
+  punches.forEach(p =&gt; { (byStudent[p.student] = byStudent[p.student] || []).push(p); });
+
+  const rows = Object.keys(byStudent).map(student =&gt; {
+    const pay = calculatePay_(countHours_(byStudent[student]));
+    return [teacherOf[student] || 'Unknown', student, weekEnding,
+      pay.hours, pay.gross, pay.ks, pay.fed, pay.fica, pay.savings, pay.net];
+  });
+
+  // Teacher, then student first name, A–Z
+  rows.sort((a, b) =&gt; cmp_(a[0], b[0]) || cmp_(a[1], b[1]));
+
+  // ---- Payroll spreadsheet (same layout as before) ----
+  const folder = DriveApp.getFolderById(CONFIG.PAYROLL_FOLDER_ID);
+  const ss = SpreadsheetApp.create('Payroll for Week Ending ' + weekEnding);
+  const sheet = ss.getActiveSheet();
+  const headers = ['Teacher Name', 'Student Name', 'Week Ending', 'Total Hours Worked',
+    'Total Gross Earnings', 'State Taxes', 'Federal Taxes', 'FICA', 'Savings', 'Net Pay'];
+  sheet.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight('bold').setBackground('#f3f3f3');
+  const body = sheet.getRange(2, 1, rows.length, headers.length);
+  sheet.getRange(2, 1, rows.length, 3).setNumberFormat('@');
+  body.setValues(rows);
+  sheet.getRange(2, 4, rows.length, 1).setNumberFormat('0.00');
+  sheet.getRange(2, 5, rows.length, 6).setNumberFormat('$#,##0.00');
+  sheet.autoResizeColumns(1, headers.length);
+  sheet.getRange(1, 1, rows.length + 1, headers.length).setBorder(true, true, true, true, true, true);
+  DriveApp.getFileById(ss.getId()).moveTo(folder);
+
+  // ---- Paycheck PDF (students with $0 get no paycheck) ----
+  const paid = rows.filter(r =&gt; r[4] &gt; 0);
+  if (paid.length &gt; 0) {
+    const pdf = buildPaycheckPdf_(paid);
+    pdf.setName('Paychecks - Week Ending ' + weekEndingForFile + '.pdf');
+    folder.createFile(pdf);
+  }
+  Logger.log('Payroll done for week ending ' + weekEnding + ': ' + rows.length + ' students, ' + paid.length + ' paychecks.');
+}
+
+/**
+ * Hours rules – identical to the original script:
+ *  - a clock-in followed by a clock-out on the same day counts
+ *  - under 2 minutes = mistake, not counted
+ *  - over 8 hours or not the same day = not counted
+ *  - clock-out with no clock-in, or clock-in with no clock-out = not counted
+ */
+function countHours_(entries) {
+  entries.sort((a, b) =&gt; a.time - b.time);
+  let total = 0;
+  let lastClockIn = null;
+  entries.forEach(entry =&gt; {
+    if (entry.action.indexOf('Clock in') &gt;= 0) {
+      lastClockIn = entry.time;
+    } else if (entry.action.indexOf('Clock out') &gt;= 0 &amp;&amp; lastClockIn) {
+      const minutes = (entry.time - lastClockIn) / 60000;
+      const sameDay = lastClockIn.toDateString() === entry.time.toDateString();
+      if (minutes &gt;= 2 &amp;&amp; sameDay &amp;&amp; minutes &lt;= 480) total += minutes / 60;
+      lastClockIn = null;
+    }
+  });
+  return total;
+}
+
+/**
+ * FIX: every amount is rounded to the cent first and net pay is gross minus
+ * the rounded deductions, so the paycheck math always adds up exactly.
+ * Gross is hours (rounded to 2 decimals) x rate, so it matches the hours shown.
+ */
+function calculatePay_(rawHours) {
+  const hours = round2_(rawHours);
+  const gross = round2_(hours * CONFIG.PAY_RATE);
+  const ks = round2_(gross * CONFIG.STATE_TAX);
+  const fed = round2_(gross * CONFIG.FED_TAX);
+  const fica = round2_(gross * CONFIG.FICA);
+  const savings = round2_(gross * CONFIG.SAVINGS);
+  const net = round2_(gross - ks - fed - fica - savings);
+  return { hours: hours, gross: gross, ks: ks, fed: fed, fica: fica, savings: savings, net: net };
+}
+
+// ======================= PAYCHECK PDF ===========================
+
+function buildPaycheckPdf_(rows) {
+  const logo = getNamedImageDataUrl_('logo');
+  const checks = rows.map(r =&gt; paycheckHtml_(r, logo));
+  let pages = '';
+  for (let i = 0; i &lt; checks.length; i += 2) {
+    const last = i + 2 &gt;= checks.length;
+    pages += '&lt;div class=&quot;page' + (last ? '' : ' brk') + '&quot;&gt;' + checks[i] +
+      (checks[i + 1] ? '&lt;div class=&quot;cut&quot;&gt;&lt;/div&gt;' + checks[i + 1] : '') + '&lt;/div&gt;';
+  }
+  const html = '&lt;html&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;&lt;style&gt;' + PAYCHECK_CSS + '&lt;/style&gt;&lt;/head&gt;&lt;body&gt;' + pages + '&lt;/body&gt;&lt;/html&gt;';
+  return Utilities.newBlob(html, 'text/html', 'paychecks.html').getAs('application/pdf');
+}
+
+function paycheckHtml_(r, logoUrl) {
+  const teacher = r[0], student = r[1], week = r[2];
+  const line = (label, value) =&gt; '&lt;tr&gt;&lt;td class=&quot;lbl&quot;&gt;' + label + '&lt;/td&gt;&lt;td class=&quot;amt&quot;&gt;' + value + '&lt;/td&gt;&lt;/tr&gt;';
+  const logo = logoUrl
+    ? '&lt;img class=&quot;logo&quot; src=&quot;' + logoUrl + '&quot;&gt;'
+    : '&lt;div class=&quot;badge&quot;&gt;&lt;b&gt;WORK&lt;/b&gt;&lt;br&gt;EXPERIENCE&lt;br&gt;PROGRAM&lt;/div&gt;';
+  return '&lt;div class=&quot;check&quot;&gt;' +
+    '&lt;div class=&quot;band&quot;&gt;Week Ending ' + esc_(week) + '&lt;/div&gt;' +
+    '&lt;table class=&quot;who&quot;&gt;&lt;tr&gt;&lt;th&gt;Student Name&lt;/th&gt;&lt;th&gt;Teacher&lt;/th&gt;&lt;th&gt;Week Ending Date&lt;/th&gt;&lt;/tr&gt;' +
+    '&lt;tr&gt;&lt;td&gt;' + esc_(student) + '&lt;/td&gt;&lt;td&gt;' + esc_(teacher) + '&lt;/td&gt;&lt;td&gt;' + esc_(week) + '&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;' +
+    '&lt;div class=&quot;rule&quot;&gt;&lt;/div&gt;' +
+    '&lt;table class=&quot;main&quot;&gt;&lt;tr&gt;&lt;td class=&quot;logocell&quot;&gt;' + logo + '&lt;/td&gt;&lt;td class=&quot;nums&quot;&gt;&lt;table class=&quot;amounts&quot;&gt;' +
+    line('Hours Worked', r[3].toFixed(2)) +
+    line('Gross Pay ($' + CONFIG.PAY_RATE + '/hour)', money_(r[4])) +
+    line('Federal Taxes', money_(r[6])) +
+    line('State Taxes', money_(r[5])) +
+    line('FICA', money_(r[7])) +
+    line('Savings', money_(r[8])) +
+    '&lt;tr class=&quot;net&quot;&gt;&lt;td class=&quot;lbl&quot;&gt;Net Pay&lt;/td&gt;&lt;td class=&quot;amt&quot;&gt;' + money_(r[9]) + '&lt;/td&gt;&lt;/tr&gt;' +
+    '&lt;/table&gt;&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;' +
+    '&lt;div class=&quot;band foot&quot;&gt;' + esc_(CONFIG.SCHOOL_YEAR) + '&lt;/div&gt;' +
+    '&lt;/div&gt;';
+}
+
+const PAYCHECK_CSS = [
+  '@page { size: letter; margin: 0.4in; }',
+  'body { margin: 0; font-family: Arial, Helvetica, sans-serif; color: #111; }',
+  '.page { width: 7.6in; }',
+  '.brk { page-break-after: always; }',
+  '.check { border: 1px solid #bbb; margin: 0 0 0.1in; }',
+  '.band { background: #FFF27A; padding: 0.12in 0.3in; font-size: 15pt; }',
+  '.band.foot { font-size: 18pt; font-weight: bold; }',
+  '.who { width: 100%; border-collapse: collapse; margin: 0.12in 0 0; }',
+  '.who th { text-align: left; font-size: 12pt; padding: 0 0.3in; }',
+  '.who td { font-size: 13pt; padding: 0.06in 0.3in 0; }',
+  '.rule { height: 4px; background: #1F3A5F; margin: 0.12in 0.3in; }',
+  '.main { width: 100%; border-collapse: collapse; }',
+  '.logocell { width: 2.3in; text-align: center; vertical-align: middle; padding: 0.05in 0 0.15in 0.2in; }',
+  '.logo { width: 1.9in; height: 1.9in; }',
+  '.badge { width: 1.7in; height: 1.7in; margin: 0 auto; border-radius: 0.85in; background: #FFF27A; border: 3px solid #333; font-size: 9pt; line-height: 1.5; padding-top: 0.35in; box-sizing: border-box; }',
+  '.badge b { font-size: 15pt; color: #1F3A5F; }',
+  '.nums { vertical-align: top; padding: 0 0.3in 0.12in 0.1in; }',
+  '.amounts { width: 100%; border-collapse: collapse; }',
+  '.amounts td { font-size: 13pt; padding: 0.03in 0; }',
+  '.lbl { font-weight: bold; }',
+  '.amt { text-align: right; }',
+  '.net td { font-size: 17pt; padding-top: 0.16in; }',
+  '.cut { border-top: 1px dashed #999; margin: 0.15in 0 0.2in; }',
+].join('\n');
+
+// ===================== MISSED-PUNCH EMAIL =======================
+
+/** Daily trigger: emails you if anyone is still clocked in, or clocked out without clocking in. */
+function checkMissedPunches() {
+  const day = new Date().getDay();
+  if (day === 0 || day === 6) return;
+
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const punches = getAllPunches_(start, null).sort((a, b) =&gt; a.time - b.time);
+  const teacherOf = {};
+  getRoster_(true).forEach(r =&gt; { teacherOf[r.name] = r.teacher; });
+
+  const open = {};
+  const outWithoutIn = [];
+  punches.forEach(p =&gt; {
+    if (p.action.indexOf('Clock in') &gt;= 0) {
+      open[p.student] = p.time;
+    } else if (p.action.indexOf('Clock out') &gt;= 0) {
+      if (open[p.student]) delete open[p.student];
+      else outWithoutIn.push(p);
+    }
+  });
+
+  const stillIn = Object.keys(open).sort(cmp_);
+  if (stillIn.length === 0 &amp;&amp; outWithoutIn.length === 0) return;
+
+  const fmt = d =&gt; Utilities.formatDate(d, tz_(), 'h:mm a');
+  const lines = [];
+  if (stillIn.length) {
+    lines.push('Still clocked in (no clock-out yet):');
+    stillIn.forEach(s =&gt; lines.push('  • ' + s + ' (' + (teacherOf[s] || '?') + '), in since ' + fmt(open[s])));
+    lines.push('');
+  }
+  if (outWithoutIn.length) {
+    lines.push('Clocked out without clocking in:');
+    outWithoutIn.forEach(p =&gt; lines.push('  • ' + p.student + ' (' + (teacherOf[p.student] || '?') + '), out at ' + fmt(p.time)));
+    lines.push('');
+  }
+  lines.push('As it stands, these shifts will NOT count on payroll.');
+  lines.push('To give credit, add the missing row to the &quot;' + CONFIG.KIOSK_TAB + '&quot; tab of the time clock sheet:');
+  lines.push('  Timestamp (date + time) | student name exactly as on the roster | ' + ACTION_OUT + '  (or ' + ACTION_IN + ')');
+
+  MailApp.sendEmail({
+    to: CONFIG.ALERT_EMAIL || Session.getEffectiveUser().getEmail(),
+    subject: 'Time Clock: missed punches today (' + Utilities.formatDate(new Date(), tz_(), 'M/d') + ')',
+    body: lines.join('\n'),
+  });
+}
+
+// ======================== SETUP HELPERS =========================
+
+/** Run once after pasting the code. Checks every file and folder and logs what it finds. */
+function testSetup() {
+  const log = [];
+  const ss = SpreadsheetApp.openById(CONFIG.TIMECLOCK_SPREADSHEET_ID);
+  log.push('Time clock sheet: ' + ss.getName());
+  if (CONFIG.FORM_TAB) log.push('  Form tab &quot;' + CONFIG.FORM_TAB + '&quot;: ' + (ss.getSheetByName(CONFIG.FORM_TAB) ? 'found' : 'NOT FOUND'));
+  getKioskSheet_();
+  log.push('  Kiosk tab &quot;' + CONFIG.KIOSK_TAB + '&quot;: ready');
+
+  const roster = getRoster_(false);
+  log.push('Roster: ' + roster.length + ' active students');
+  log.push('Payroll folder: ' + DriveApp.getFolderById(CONFIG.PAYROLL_FOLDER_ID).getName());
+
+  const photos = getPhotoMap_();
+  log.push('Photos folder: ' + DriveApp.getFolderById(CONFIG.PHOTOS_FOLDER_ID).getName());
+  const missing = roster.filter(r =&gt; !photos[photoKey_(r.name)]).map(r =&gt; r.name);
+  log.push('  Students without a photo (they get initials): ' + (missing.length ? missing.join(', ') : 'none'));
+  ['building', 'van', 'logo'].forEach(k =&gt; log.push('  ' + k + ' picture: ' + (photos[k] ? 'found' : 'not found')));
+
+  log.push('Students clocked in right now: ' + (Object.keys(getTodayStatus_()).join(', ') || 'none'));
+  log.push('Time zone: ' + tz_());
+  Logger.log(log.join('\n'));
+}
+
+/** Run once to create the weekly payroll + daily missed-punch triggers. Safe to run again. */
+function setupTriggers() {
+  ScriptApp.getProjectTriggers().forEach(t =&gt; {
+    if (['calculatePayroll', 'checkMissedPunches'].indexOf(t.getHandlerFunction()) &gt;= 0) ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('calculatePayroll').timeBased().onWeekDay(ScriptApp.WeekDay.SATURDAY).atHour(6).create();
+  ScriptApp.newTrigger('checkMissedPunches').timeBased().everyDays(1).atHour(CONFIG.ALERT_HOUR).create();
+  Logger.log('Triggers set: payroll every Saturday ~6 AM; missed-punch check daily ~' + CONFIG.ALERT_HOUR + ':00 (weekdays only).');
+}
+
+// =========================== HELPERS ============================
+
+function getRoster_(includeInactive) {
+  const values = SpreadsheetApp.openById(CONFIG.ROSTER_SPREADSHEET_ID)
+    .getSheetByName(CONFIG.ROSTER_TAB).getDataRange().getValues();
+  const headers = values[0].map(h =&gt; String(h).trim().toLowerCase());
+  const activeCol = headers.indexOf('active');
+  const list = [];
+  for (let i = 1; i &lt; values.length; i++) {
+    const name = String(values[i][0]).trim();
+    if (!name) continue;
+    if (!includeInactive &amp;&amp; activeCol &gt;= 0 &amp;&amp; /^(n|no|false)$/i.test(String(values[i][activeCol]).trim())) continue;
+    list.push({ name: name, teacher: String(values[i][1]).trim() });
+  }
+  list.sort((a, b) =&gt; cmp_(a.name, b.name)); // A–Z by first name
+  return list;
+}
+
+/** All punches (form + kiosk) between start and end (either may be null). */
+function getAllPunches_(start, end) {
+  const ss = SpreadsheetApp.openById(CONFIG.TIMECLOCK_SPREADSHEET_ID);
+  const out = [];
+  [CONFIG.FORM_TAB, CONFIG.KIOSK_TAB].forEach(tab =&gt; {
+    const sheet = ss.getSheetByName(tab);
+    if (!sheet) return;
+    const values = sheet.getDataRange().getValues();
+    for (let i = 1; i &lt; values.length; i++) {
+      if (!values[i][0]) continue;
+      const time = new Date(values[i][0]);
+      if (isNaN(time.getTime())) continue;
+      if (start &amp;&amp; time &lt; start) continue;
+      if (end &amp;&amp; time &gt; end) continue;
+      out.push({ time: time, student: String(values[i][1]).trim(), action: String(values[i][2]) });
+    }
+  });
+  return out;
+}
+
+/** Who is clocked in today: { name: &quot;9:49 AM&quot; }. Only today's punches count. */
+function getTodayStatus_() {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const punches = getAllPunches_(start, null).sort((a, b) =&gt; a.time - b.time);
+  const open = {};
+  punches.forEach(p =&gt; {
+    if (p.action.indexOf('Clock in') &gt;= 0) open[p.student] = p.time;
+    else if (p.action.indexOf('Clock out') &gt;= 0) delete open[p.student];
+  });
+  const out = {};
+  Object.keys(open).forEach(name =&gt; { out[name] = Utilities.formatDate(open[name], tz_(), 'h:mm a'); });
+  return out;
+}
+
+function getKioskSheet_() {
+  const ss = SpreadsheetApp.openById(CONFIG.TIMECLOCK_SPREADSHEET_ID);
+  let sheet = ss.getSheetByName(CONFIG.KIOSK_TAB);
+  if (!sheet) {
+    sheet = ss.insertSheet(CONFIG.KIOSK_TAB);
+    sheet.getRange(1, 1, 1, KIOSK_HEADERS.length).setValues([KIOSK_HEADERS]).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+    sheet.getRange('A:A').setNumberFormat('m/d/yyyy h:mm:ss');
+  }
+  return sheet;
+}
+
+/** Photos folder -&gt; { key: dataUrl }. Key is the file name without extension, lower case, letters/numbers only. */
+function getPhotoMap_() {
+  const cache = CacheService.getScriptCache();
+  const files = DriveApp.getFolderById(CONFIG.PHOTOS_FOLDER_ID).getFiles();
+  const map = {};
+  while (files.hasNext()) {
+    const file = files.next();
+    if (!/^image\//.test(file.getMimeType())) continue;
+    const key = photoKey_(file.getName().replace(/\.[^.]+$/, ''));
+    const big = key === 'building' || key === 'van' || key === 'logo';
+    const cacheKey = 'img_' + file.getId() + '_' + file.getLastUpdated().getTime();
+    let url = cache.get(cacheKey);
+    if (!url) {
+      url = imageDataUrl_(file, big ? 1500000 : 0);
+      if (url &amp;&amp; url.length &lt; 95000) cache.put(cacheKey, url, 21600);
+    }
+    if (url) map[key] = url;
+  }
+  return map;
+}
+
+/** Small thumbnails for students; the full picture for the bigger images when not huge. */
+function imageDataUrl_(file, maxFullBytes) {
+  let blob = null;
+  if (maxFullBytes &amp;&amp; file.getSize() &lt;= maxFullBytes) blob = file.getBlob();
+  if (!blob) {
+    try { blob = file.getThumbnail(); } catch (e) { blob = null; }
+  }
+  if (!blob &amp;&amp; file.getSize() &lt; 500000) blob = file.getBlob();
+  if (!blob) return null;
+  return 'data:' + (blob.getContentType() || 'image/png') + ';base64,' + Utilities.base64Encode(blob.getBytes());
+}
+
+function getNamedImageDataUrl_(key) {
+  const files = DriveApp.getFolderById(CONFIG.PHOTOS_FOLDER_ID).getFiles();
+  while (files.hasNext()) {
+    const file = files.next();
+    if (/^image\//.test(file.getMimeType()) &amp;&amp; photoKey_(file.getName().replace(/\.[^.]+$/, '')) === key) {
+      return imageDataUrl_(file, 3000000);
+    }
+  }
+  return null;
+}
+
+function photoKey_(name) {
+  return String(name).toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
+function cmp_(a, b) {
+  return String(a).localeCompare(String(b), 'en', { sensitivity: 'base' });
+}
+
+function round2_(n) {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
+function money_(n) {
+  return '$' + n.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+function esc_(s) {
+  return String(s).replace(/&amp;/g, '&amp;amp;').replace(/&lt;/g, '&amp;lt;').replace(/&gt;/g, '&amp;gt;').replace(/&quot;/g, '&amp;quot;');
+}
+
+function tz_() {
+  return Session.getScriptTimeZone();
+}
+</pre><button type="button" data-copy="c0">Copy Code.gs</button></div><div class="prompt code"><div class="pn">Kiosk.html · required: add an HTML file named Kiosk (page 3)</div><pre id="c1">&lt;!DOCTYPE html&gt;
+&lt;html lang=&quot;en&quot;&gt;
+&lt;head&gt;
+&lt;base target=&quot;_top&quot;&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no&quot;&gt;
+&lt;title&gt;Time Clock&lt;/title&gt;
+&lt;link rel=&quot;preconnect&quot; href=&quot;https://fonts.googleapis.com&quot;&gt;
+&lt;link href=&quot;https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&amp;display=swap&quot; rel=&quot;stylesheet&quot;&gt;
+&lt;style&gt;
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body { background: #FFFBEA; color: #1F2A44; font-family: 'Atkinson Hyperlegible', system-ui, sans-serif;
+         -webkit-user-select: none; user-select: none; overflow: hidden; }
+  button { font-family: inherit; cursor: pointer; color: inherit; }
+  button:active { transform: scale(0.97); }
+  .app { height: 100vh; display: flex; flex-direction: column; }
+
+  header { height: 88px; flex-shrink: 0; padding: 0 40px; background: #FFF27A; border-bottom: 3px solid #1F3A5F;
+           display: flex; align-items: center; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .brand-mark { width: 52px; height: 52px; border-radius: 50%; background: #1F3A5F; color: #FFF27A; overflow: hidden;
+                display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; }
+  .brand-mark img { width: 100%; height: 100%; object-fit: cover; }
+  .brand-title { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  .brand-sub, .date { font-size: 16px; }
+  .clock { display: flex; flex-direction: column; align-items: flex-end; }
+  .time { font-size: 34px; font-weight: 700; line-height: 1.1; }
+
+  main { flex: 1; overflow-y: auto; padding: 24px 40px; display: flex; flex-direction: column; gap: 20px; position: relative; }
+  .center { align-items: center; }
+  h1 { margin: 0; text-align: center; }
+
+  /* Home */
+  .grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 16px; padding-top: 10px; }
+  @media (orientation: portrait) { .grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  .tile { position: relative; min-height: 156px; padding: 12px 6px 10px; background: #fff; border: 4px solid #E9E1B8;
+          border-radius: 20px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .tile.in { border-color: #136F3A; }
+  .tile .name { font-size: 18px; font-weight: 700; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+  .avatar { width: 80px; height: 80px; border-radius: 50%; flex-shrink: 0; overflow: hidden; display: flex;
+            align-items: center; justify-content: center; font-size: 32px; font-weight: 700; }
+  .avatar img { width: 100%; height: 100%; object-fit: cover; }
+  .avatar.big { width: 120px; height: 120px; font-size: 48px; }
+  .tag { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); background: #136F3A; color: #fff;
+         font-size: 14px; font-weight: 700; padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+  .working { margin-top: auto; background: #fff; border: 2px solid #E9E1B8; border-radius: 16px; padding: 14px 20px;
+             display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .working b { font-size: 18px; }
+  .chip { font-size: 16px; background: #E3F4EA; color: #0E5A2E; padding: 6px 12px; border-radius: 999px; }
+  .muted { font-size: 16px; color: #3A4560; }
+
+  /* Steps */
+  .back { position: absolute; left: 40px; top: 24px; height: 56px; padding: 0 22px; font-size: 20px; font-weight: 700;
+          background: #fff; color: #1F3A5F; border: 3px solid #1F3A5F; border-radius: 14px; }
+  .hello { font-size: 44px; }
+  .question { margin: 6px 0 0; font-size: 26px; text-align: center; }
+  .sub { margin: 6px 0 0; font-size: 22px; text-align: center; }
+  .choices { display: grid; gap: 28px; width: min(960px, 100%); }
+  .choices.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .choices.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .choice { min-height: 250px; padding: 20px; border-radius: 28px; border: 4px solid #1F3A5F; background: #fff;
+            display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+            font-size: 32px; font-weight: 700; }
+  .choice img { width: 300px; max-width: 100%; height: 190px; object-fit: cover; border-radius: 16px; }
+  .choice.great { background: #E3F4EA; border-color: #136F3A; color: #0E5A2E; }
+  .choice.ok { background: #FFF6C7; border-color: #7A5C00; color: #5C4500; }
+  .choice.bad { background: #FDE7E4; border-color: #A8321F; color: #8A2414; }
+
+  /* Done / messages */
+  .done { justify-content: center; text-align: center; gap: 20px; }
+  .done h1 { font-size: 56px; }
+  .done p { margin: 0; font-size: 28px; }
+  .primary { height: 64px; padding: 0 40px; font-size: 24px; font-weight: 700; background: #1F3A5F; color: #fff;
+             border: none; border-radius: 16px; }
+
+  /* PIN */
+  .pin-dots { font-size: 40px; letter-spacing: 12px; min-height: 52px; }
+  .pinpad { display: grid; grid-template-columns: repeat(3, 96px); gap: 16px; }
+  .pinpad button { height: 80px; font-size: 32px; font-weight: 700; background: #fff; border: 3px solid #1F3A5F; border-radius: 18px; }
+  .error { color: #A8321F; font-size: 20px; font-weight: 700; min-height: 26px; text-align: center; }
+
+  .overlay { position: fixed; inset: 0; background: rgba(255, 251, 234, 0.85); display: none; align-items: center;
+             justify-content: center; font-size: 30px; font-weight: 700; z-index: 10; }
+  .overlay.show { display: flex; }
+  @media (prefers-reduced-motion: reduce) { button:active { transform: none; } }
+&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;div class=&quot;app&quot;&gt;
+  &lt;header&gt;
+    &lt;div class=&quot;brand&quot;&gt;
+      &lt;div class=&quot;brand-mark&quot; id=&quot;brandMark&quot;&gt;TC&lt;/div&gt;
+      &lt;div&gt;
+        &lt;div class=&quot;brand-title&quot;&gt;Time Clock&lt;/div&gt;
+        &lt;div class=&quot;brand-sub&quot; id=&quot;program&quot;&gt;Work Experience Program&lt;/div&gt;
+      &lt;/div&gt;
+    &lt;/div&gt;
+    &lt;div class=&quot;clock&quot;&gt;
+      &lt;span class=&quot;time&quot; id=&quot;time&quot;&gt;&lt;/span&gt;
+      &lt;span class=&quot;date&quot; id=&quot;date&quot;&gt;&lt;/span&gt;
+    &lt;/div&gt;
+  &lt;/header&gt;
+  &lt;main id=&quot;main&quot;&gt;&lt;h1 style=&quot;margin-top: 120px&quot;&gt;Loading…&lt;/h1&gt;&lt;/main&gt;
+&lt;/div&gt;
+&lt;div class=&quot;overlay&quot; id=&quot;overlay&quot;&gt;Saving…&lt;/div&gt;
+
+&lt;script&gt;
+(function () {
+  'use strict';
+
+  // Opened outside Apps Script (e.g. double-clicked on a computer)? Run with fake data.
+  var DEMO = typeof google === 'undefined' || !google.script || !google.script.run;
+  var COLORS = ['#FDE68A', '#BFDBFE', '#C7F0D8', '#FBCFE8', '#DDD6FE', '#FED7AA', '#BAE6FD', '#E9D5FF'];
+  var IDLE_MS = 30000;   // a step screen goes back to the start after 30 s untouched
+  var DONE_MS = 5000;    // confirmation screen shows for 5 s
+
+  var S = {
+    pin: localStorage.getItem('timeclock_pin') || '',
+    students: [], status: {}, buildingPhoto: null, vanPhoto: null,
+    sel: null, busy: false, timer: null, day: new Date().toDateString()
+  };
+  var main = document.getElementById('main');
+
+  // ---------- server calls ----------
+  function call(fn) {
+    var args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      if (DEMO) { setTimeout(function () { try { resolve(demo[fn].apply(null, args)); } catch (e) { reject(e); } }, 250); return; }
+      var r = google.script.run.withSuccessHandler(resolve).withFailureHandler(reject);
+      r[fn].apply(r, args);
+    });
+  }
+
+  // ---------- tiny DOM helper ----------
+  function el(tag, props, kids) {
+    var n = document.createElement(tag);
+    if (props) Object.keys(props).forEach(function (k) {
+      if (k === 'text') n.textContent = props[k];
+      else if (k === 'class') n.className = props[k];
+      else if (k.indexOf('on') === 0) n.addEventListener(k.slice(2), props[k]);
+      else n.setAttribute(k, props[k]);
+    });
+    (kids || []).forEach(function (c) { if (c) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function show(nodes, cls) {
+    main.className = cls || '';
+    main.innerHTML = '';
+    nodes.forEach(function (n) { if (n) main.appendChild(n); });
+    main.scrollTop = 0;
+  }
+  function setTimer(fn, ms) { clearTimeout(S.timer); S.timer = setTimeout(fn, ms); }
+
+  function initials(name) {
+    var p = name.trim().split(/\s+/);
+    return ((p[0] || '')[0] || '') + (p.length &gt; 1 ? (p[p.length - 1][0] || '') : '');
+  }
+  function avatar(student, big) {
+    var idx = S.students.indexOf(student);
+    var a = el('div', { 'class': 'avatar' + (big ? ' big' : ''), style: 'background:' + COLORS[(idx &lt; 0 ? 0 : idx) % COLORS.length] });
+    if (student.photo) a.appendChild(el('img', { src: student.photo, alt: '' }));
+    else a.textContent = initials(student.name).toUpperCase();
+    return a;
+  }
+  function firstName(name) { return name.trim().split(/\s+/)[0]; }
+
+  // ---------- clock ----------
+  function tick() {
+    var now = new Date();
+    document.getElementById('time').textContent = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    document.getElementById('date').textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    if (now.toDateString() !== S.day) { S.day = now.toDateString(); load(); } // new day: full refresh
+  }
+
+  // ---------- screens ----------
+  function home() {
+    clearTimeout(S.timer);
+    S.sel = null;
+    var grid = el('div', { 'class': 'grid' });
+    S.students.forEach(function (s) {
+      var since = S.status[s.name];
+      grid.appendChild(el('button', {
+        'class': 'tile' + (since ? ' in' : ''),
+        'aria-label': s.name + (since ? ', clocked in' : ''),
+        onclick: function () { pick(s); }
+      }, [avatar(s), el('span', { 'class': 'name', text: s.name }), since ? el('span', { 'class': 'tag', text: 'Working' }) : null]));
+    });
+
+    var names = Object.keys(S.status).sort(function (a, b) { return a.localeCompare(b); });
+    var strip = el('div', { 'class': 'working' }, [el('b', { text: 'Working now (' + names.length + '):' })]);
+    if (!names.length) strip.appendChild(el('span', { 'class': 'muted', text: 'Nobody yet' }));
+    names.forEach(function (n) { strip.appendChild(el('span', { 'class': 'chip', text: n + ' · since ' + S.status[n] })); });
+
+    show([el('h1', { style: 'font-size:34px', text: 'Tap your picture' }), grid, strip]);
+  }
+
+  function pick(s) {
+    S.sel = s;
+    if (S.status[s.name]) clockOutScreen(s); else clockInScreen(s);
+    setTimer(home, IDLE_MS);
+  }
+
+  function backButton() { return el('button', { 'class': 'back', onclick: home, text: '← Not me' }); }
+
+  function placeChoice(label, photo, fallbackSvg, value) {
+    var b = el('button', { 'class': 'choice', onclick: function () { punch('in', value); } });
+    if (photo) b.appendChild(el('img', { src: photo, alt: '' }));
+    else { var d = el('div'); d.innerHTML = fallbackSvg; b.appendChild(d); }
+    b.appendChild(el('span', { text: label }));
+    return b;
+  }
+
+  var SVG_BUILDING = '&lt;svg width=&quot;140&quot; height=&quot;140&quot; viewBox=&quot;0 0 64 64&quot; fill=&quot;none&quot; stroke=&quot;#1F3A5F&quot; stroke-width=&quot;3&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M8 58h48M12 58V20h40v38M8 20l24-12 24 12&quot;/&gt;&lt;path d=&quot;M27 58V44h10v14M18 28h6v6h-6zM29 28h6v6h-6zM40 28h6v6h-6z&quot;/&gt;&lt;/svg&gt;';
+  var SVG_VAN = '&lt;svg width=&quot;140&quot; height=&quot;140&quot; viewBox=&quot;0 0 64 64&quot; fill=&quot;none&quot; stroke=&quot;#1F3A5F&quot; stroke-width=&quot;3&quot; stroke-linejoin=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;path d=&quot;M4 44V22a4 4 0 0 1 4-4h34l10 10 6 4v12z&quot;/&gt;&lt;path d=&quot;M42 18v12h16M10 24h10v8H10zM24 24h10v8H24z&quot;/&gt;&lt;circle cx=&quot;16&quot; cy=&quot;46&quot; r=&quot;5&quot;/&gt;&lt;circle cx=&quot;48&quot; cy=&quot;46&quot; r=&quot;5&quot;/&gt;&lt;/svg&gt;';
+  var FACE = {
+    great: '&lt;path d=&quot;M19 38c4 8 22 8 26 0&quot;/&gt;',
+    ok: '&lt;path d=&quot;M21 41h22&quot;/&gt;',
+    bad: '&lt;path d=&quot;M20 45c4-7 20-7 24 0&quot;/&gt;'
+  };
+  function face(kind) {
+    return '&lt;svg width=&quot;110&quot; height=&quot;110&quot; viewBox=&quot;0 0 64 64&quot; fill=&quot;none&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;3.5&quot; stroke-linecap=&quot;round&quot; aria-hidden=&quot;true&quot;&gt;&lt;circle cx=&quot;32&quot; cy=&quot;32&quot; r=&quot;28&quot;/&gt;&lt;circle cx=&quot;23&quot; cy=&quot;26&quot; r=&quot;2.5&quot; fill=&quot;currentColor&quot;/&gt;&lt;circle cx=&quot;41&quot; cy=&quot;26&quot; r=&quot;2.5&quot; fill=&quot;currentColor&quot;/&gt;' + FACE[kind] + '&lt;/svg&gt;';
+  }
+
+  function clockInScreen(s) {
+    show([
+      backButton(), avatar(s, true),
+      el('div', null, [el('h1', { 'class': 'hello', text: 'Hi, ' + firstName(s.name) + '!' }),
+                       el('p', { 'class': 'question', text: 'Where are you working today?' })]),
+      el('div', { 'class': 'choices two' }, [
+        placeChoice('Working in the building', S.buildingPhoto, SVG_BUILDING, 'building'),
+        placeChoice('Out in the community', S.vanPhoto, SVG_VAN, 'community')
+      ])
+    ], 'center');
+  }
+
+  function clockOutScreen(s) {
+    var choices = el('div', { 'class': 'choices three' });
+    [['great', 'Great'], ['ok', 'OK'], ['bad', 'Bad']].forEach(function (c) {
+      var b = el('button', { 'class': 'choice ' + c[0], onclick: function () { punch('out', c[1]); } });
+      var d = el('div'); d.innerHTML = face(c[0]); b.appendChild(d);
+      b.appendChild(el('span', { text: c[1] }));
+      choices.appendChild(b);
+    });
+    show([
+      backButton(), avatar(s, true),
+      el('div', null, [
+        el('h1', { 'class': 'hello', text: 'Clocking out, ' + firstName(s.name) }),
+        el('p', { 'class': 'sub', text: 'You clocked in at ' + S.status[s.name] }),
+        el('p', { 'class': 'question', style: 'font-weight:700; margin-top:16px', text: 'How was work today?' })
+      ]),
+      choices
+    ], 'center');
+  }
+
+  function doneScreen(title, line1, line2, good) {
+    var icon = el('div');
+    icon.innerHTML = good
+      ? '&lt;svg width=&quot;150&quot; height=&quot;150&quot; viewBox=&quot;0 0 64 64&quot; fill=&quot;none&quot; stroke=&quot;#136F3A&quot; stroke-width=&quot;4&quot; stroke-linecap=&quot;round&quot; stroke-linejoin=&quot;round&quot; role=&quot;img&quot; aria-label=&quot;Done&quot;&gt;&lt;circle cx=&quot;32&quot; cy=&quot;32&quot; r=&quot;28&quot; fill=&quot;#E3F4EA&quot;/&gt;&lt;path d=&quot;M20 33l8 8 16-17&quot;/&gt;&lt;/svg&gt;'
+      : '&lt;svg width=&quot;150&quot; height=&quot;150&quot; viewBox=&quot;0 0 64 64&quot; fill=&quot;none&quot; stroke=&quot;#7A5C00&quot; stroke-width=&quot;4&quot; stroke-linecap=&quot;round&quot; role=&quot;img&quot; aria-label=&quot;Notice&quot;&gt;&lt;circle cx=&quot;32&quot; cy=&quot;32&quot; r=&quot;28&quot; fill=&quot;#FFF6C7&quot;/&gt;&lt;path d=&quot;M32 18v18M32 45v1&quot;/&gt;&lt;/svg&gt;';
+    show([icon, el('h1', { text: title }), el('p', { text: line1 }),
+          line2 ? el('p', { style: 'color:#3A4560; font-size:24px', text: line2 }) : null,
+          el('button', { 'class': 'primary', style: 'margin-top:12px', onclick: home, text: 'Done' })], 'center done');
+    setTimer(home, DONE_MS);
+  }
+
+  function chime() {
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      var ctx = new Ctx(), o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = 'sine'; o.frequency.setValueAtTime(660, ctx.currentTime); o.frequency.setValueAtTime(880, ctx.currentTime + 0.12);
+      g.gain.setValueAtTime(0.15, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.4);
+      o.connect(g); g.connect(ctx.destination); o.start(); o.stop(ctx.currentTime + 0.4);
+    } catch (e) { /* no sound is fine */ }
+  }
+
+  // ---------- actions ----------
+  function punch(kind, choice) {
+    if (S.busy || !S.sel) return;
+    S.busy = true; clearTimeout(S.timer);
+    var s = S.sel;
+    document.getElementById('overlay').classList.add('show');
+    call('recordPunch', S.pin, s.name, kind, choice).then(function (res) {
+      S.status = res.status || S.status;
+      if (!res.ok) { doneScreen('Hmm, wait a second', res.message, 'Please check with your teacher.', false); return; }
+      chime();
+      if (kind === 'in') {
+        doneScreen(&quot;You're clocked in!&quot;, s.name + ' · ' + res.time,
+          (choice === 'community' ? 'Working in the community.' : 'Working in the building.') + ' Have a great shift!', true);
+      } else {
+        var msg = { Great: 'Great job today!', OK: 'Thanks for your work today.', Bad: 'Thanks for telling us. Tomorrow is a new day.' }[choice];
+        doneScreen(&quot;You're clocked out!&quot;, s.name + ' · ' + res.time, msg, true);
+      }
+    }).catch(function (err) {
+      if (String(err &amp;&amp; err.message).indexOf('PIN_REQUIRED') &gt;= 0) { pinScreen(); return; }
+      doneScreen('That didn’t save', 'Please try again, or tell your teacher.', String(err &amp;&amp; err.message || ''), false);
+    }).then(function () {
+      S.busy = false;
+      document.getElementById('overlay').classList.remove('show');
+    });
+  }
+
+  function refreshStatus() {
+    if (S.sel || S.busy || !S.students.length) return; // only refresh on the start screen
+    call('getStatus', S.pin).then(function (st) { S.status = st; if (!S.sel) home(); }).catch(function () {});
+  }
+
+  function pinScreen(wrong) {
+    var entered = '';
+    var dots = el('div', { 'class': 'pin-dots', text: '' });
+    var err = el('div', { 'class': 'error', text: wrong ? 'That PIN didn’t work. Try again.' : '' });
+    var pad = el('div', { 'class': 'pinpad' });
+    function update() { dots.textContent = entered.replace(/./g, '●'); }
+    ['1', '2', '3', '4', '5', '6', '7', '8', '9', '⌫', '0', 'OK'].forEach(function (k) {
+      pad.appendChild(el('button', { text: k, 'aria-label': k === '⌫' ? 'Delete' : k, onclick: function () {
+        if (k === '⌫') entered = entered.slice(0, -1);
+        else if (k === 'OK') { S.pin = entered; localStorage.setItem('timeclock_pin', entered); load(true); return; }
+        else if (entered.length &lt; 8) entered += k;
+        update();
+      } }));
+    });
+    show([el('h1', { style: 'font-size:34px; margin-top:20px', text: 'Staff PIN' }),
+          el('p', { 'class': 'muted', text: 'Only needed once on this iPad.' }), dots, err, pad], 'center');
+  }
+
+  function load(fromPin) {
+    call('getKioskData', S.pin).then(function (d) {
+      S.students = d.students; S.status = d.status;
+      S.buildingPhoto = d.buildingPhoto; S.vanPhoto = d.vanPhoto;
+      if (d.program) document.getElementById('program').textContent = d.program;
+      if (d.logo) { var m = document.getElementById('brandMark'); m.innerHTML = ''; m.appendChild(el('img', { src: d.logo, alt: '' })); }
+      home();
+    }).catch(function (err) {
+      if (String(err &amp;&amp; err.message).indexOf('PIN_REQUIRED') &gt;= 0) { pinScreen(!!fromPin); return; }
+      show([el('h1', { style: 'margin-top:80px', text: 'The time clock could not load.' }),
+            el('p', { 'class': 'muted', text: String(err &amp;&amp; err.message || err) }),
+            el('button', { 'class': 'primary', onclick: function () { load(); }, text: 'Try again' })], 'center');
+    });
+  }
+
+  // ---------- demo data (only when opened outside Apps Script) ----------
+  var demo = (function () {
+    var names = 'Aiden B.,Bella C.,Carlos D.,Dani E.,Eli F.,Fatima G.,Gabe H.,Hana I.,Isaac J.,Jada K.,Kai L.,Luis M.,Maya N.,Noah O.,Olivia P.,Priya Q.,Quinn R.,Rosa S.,Sam T.,Tyler U.,Uma V.,Victor W.,Willow X.,Zoe Y.'.split(',');
+    var status = { 'Bella C.': '9:49 AM', 'Eli F.': '10:02 AM', 'Kai L.': '9:15 AM' };
+    function nowStr() { return new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+    return {
+      getKioskData: function () { return { students: names.map(function (n, i) { return { name: n, photo: i &lt; 8 ? 'Demo photos/' + n.replace(/\.$/, '') + '.jpg' : null }; }), status: JSON.parse(JSON.stringify(status)), program: 'Work Experience Program (DEMO – nothing is saved)' }; },
+      getStatus: function () { return JSON.parse(JSON.stringify(status)); },
+      recordPunch: function (pin, name, kind) {
+        if (kind === 'in') status[name] = nowStr(); else delete status[name];
+        return { ok: true, time: nowStr(), status: JSON.parse(JSON.stringify(status)) };
+      }
+    };
+  })();
+
+  // ---------- start ----------
+  tick();
+  setInterval(tick, 15000);
+  setInterval(refreshStatus, 60000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshStatus(); });
+  load();
+})();
+&lt;/script&gt;
+&lt;/body&gt;
+&lt;/html&gt;
+</pre><button type="button" data-copy="c1">Copy Kiosk.html</button></div><div class="prompt code"><div class="pn">appsscript.json · required: settings and time zone (page 3)</div><pre id="c2">{
+  &quot;timeZone&quot;: &quot;America/Chicago&quot;,
+  &quot;dependencies&quot;: {},
+  &quot;exceptionLogging&quot;: &quot;STACKDRIVER&quot;,
+  &quot;runtimeVersion&quot;: &quot;V8&quot;,
+  &quot;webapp&quot;: {
+    &quot;executeAs&quot;: &quot;USER_DEPLOYING&quot;,
+    &quot;access&quot;: &quot;ANYONE_ANONYMOUS&quot;
+  }
+}
+</pre><button type="button" data-copy="c2">Copy appsscript.json</button></div><div class="prompt code"><div class="pn">DemoData.gs · optional: add a Script file named DemoData to try it with made-up students (page 2)</div><pre id="c3">/**
+ * OPTIONAL DEMO DATA: try the time clock with 8 made-up students before you use it for real.
+ * Add this as a second script file named DemoData, next to Code.gs.
+ *
+ * 1. Run makeDemo once. It creates, in your Drive:
+ *      &quot;Time Clock (demo)&quot;        – the punches sheet, with last week's made-up punches
+ *      &quot;Roster (demo)&quot;            – 8 made-up students and 2 made-up teachers
+ *      &quot;Payroll (demo)&quot; folder    – where the payroll sheet and paycheck PDF go
+ *      &quot;Time Clock Photos (demo)&quot; – an empty photos folder. Add pictures named like the
+ *        students if you like (students without a picture show initials)
+ *    The Execution log lists the four IDs. Paste them into CONFIG at the top of Code.gs and Save.
+ * 2. Run demoPayroll to make last week's payroll sheet and paycheck PDF.
+ *
+ * Nothing here touches your real files. Delete the four demo items when you're done.
+ */
+const DEMO_STUDENTS = [
+  ['Aiden B.', 'Ms. Patel'], ['Bella C.', 'Ms. Patel'], ['Carlos D.', 'Mr. Okafor'], ['Dani E.', 'Mr. Okafor'],
+  ['Eli F.', 'Ms. Patel'], ['Fatima G.', 'Mr. Okafor'], ['Gabe H.', 'Ms. Patel'], ['Hana I.', 'Mr. Okafor'],
+];
+
+function makeDemo() {
+  const roster = SpreadsheetApp.create('Roster (demo)');
+  const rs = roster.getSheets()[0].setName('Sheet1');
+  rs.getRange(1, 1, 1, 3).setValues([['Student', 'Teacher', 'Active']]).setFontWeight('bold');
+  rs.getRange(2, 1, DEMO_STUDENTS.length, 3).setValues(DEMO_STUDENTS.map(s =&gt; [s[0], s[1], 'Y']));
+  rs.autoResizeColumns(1, 3);
+
+  const clock = SpreadsheetApp.create('Time Clock (demo)');
+  const form = clock.getSheets()[0].setName('Form Responses 1');
+  form.getRange(1, 1, 1, 3).setValues([['Timestamp', 'WHO are you?', 'Select action:']]).setFontWeight('bold');
+  const kiosk = clock.insertSheet('Kiosk Punches');
+  kiosk.getRange(1, 1, 1, KIOSK_HEADERS.length).setValues([KIOSK_HEADERS]).setFontWeight('bold');
+  kiosk.setFrozenRows(1);
+
+  // Last Monday–Friday. Each student works most days, about 1–2 hours, with a few realistic slips.
+  const friday = lastFriday_();
+  const rows = [];
+  for (let d = 4; d &gt;= 0; d--) {
+    const day = new Date(friday.getFullYear(), friday.getMonth(), friday.getDate() - d);
+    DEMO_STUDENTS.forEach((s, i) =&gt; {
+      if ((i + d) % 5 === 0) return;                          // a day off now and then
+      const inT = at_(day, 9 + (i % 3), 5 * ((i + d) % 6));    // 9:00–11:25
+      const mins = 60 + 15 * ((i * 3 + d) % 5);                // 60–120 minutes
+      const outT = new Date(inT.getTime() + mins * 60000);
+      const place = (i + d) % 3 === 0 ? PLACE_COMMUNITY : PLACE_BUILDING;
+      rows.push([inT, s[0], ACTION_IN, place, '']);
+      if (s[0] === 'Eli F.' &amp;&amp; d === 2) return;               // forgot to clock out (won't count)
+      rows.push([outT, s[0], ACTION_OUT, '', RATINGS[(i + d) % 4 === 0 ? 1 : 0]]);
+    });
+  }
+  rows.sort((a, b) =&gt; a[0] - b[0]);
+  kiosk.getRange(2, 1, rows.length, KIOSK_HEADERS.length).setValues(rows);
+  kiosk.getRange('A:A').setNumberFormat('m/d/yyyy h:mm:ss');
+  kiosk.autoResizeColumns(1, KIOSK_HEADERS.length);
+
+  const payroll = DriveApp.createFolder('Payroll (demo)');
+  const photos = DriveApp.createFolder('Time Clock Photos (demo)');
+
+  Logger.log([
+    'Demo files made. Paste these into CONFIG in Code.gs, then Save:',
+    &quot;  TIMECLOCK_SPREADSHEET_ID: '&quot; + clock.getId() + &quot;',&quot;,
+    &quot;  ROSTER_SPREADSHEET_ID: '&quot; + roster.getId() + &quot;',&quot;,
+    &quot;  PAYROLL_FOLDER_ID: '&quot; + payroll.getId() + &quot;',&quot;,
+    &quot;  PHOTOS_FOLDER_ID: '&quot; + photos.getId() + &quot;',&quot;,
+    'Punches are for the week ending ' + Utilities.formatDate(friday, tz_(), 'MM/dd/yyyy') + '. Next, run demoPayroll.',
+  ].join('\n'));
+}
+
+/** Payroll for last week (the week makeDemo filled in). */
+function demoPayroll() {
+  runPayroll_(Utilities.formatDate(lastFriday_(), tz_(), 'MM/dd/yyyy'));
+}
+
+function lastFriday_() {
+  const t = new Date();
+  const back = ((t.getDay() + 2) % 7) || 7;   // most recent Friday before today
+  return new Date(t.getFullYear(), t.getMonth(), t.getDate() - back);
+}
+
+function at_(day, h, m) {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m);
+}
+</pre><button type="button" data-copy="c3">Copy DemoData.gs</button></div>
+      <h2>The exact prompt</h2>
+      <p class="sub">The example prompts from the video. Paste into any AI chat assistant and change the details to fit your class.</p>
+      <div class="prompt"><div class="pn">Make it yours: classroom jobs for younger students (paste your Code.gs under it)</div><p id="p0">I have a Google Apps Script time clock that makes weekly payroll and a mock paycheck PDF for students. Nobody is paid real money: students use their pay to earn class rewards, and it teaches them what a paycheck looks like and how saving works. The code is pasted below.
+
+I want to use it for CLASSROOM JOBS with younger students instead of a work experience program. Please:
+1. Show &quot;class bucks&quot; instead of the $ sign on the payroll sheet and the paycheck.
+2. Take out all taxes and FICA, to keep it simple. Keep the savings line, set to 10%.
+3. Change the program name to &quot;Room 12 Classroom Jobs&quot;.
+4. Keep everything else working exactly the same, including the kiosk.
+
+Give me the complete new Code.gs in one code block, so I can replace the whole file. Don't leave anything out or write &quot;rest unchanged.&quot;</p><button type="button" data-copy="p0">Copy prompt</button></div></main>
+<footer><p>The apps run entirely in your browser. Nothing you type is sent anywhere, and nothing about students is collected.</p>
+<p>Always check printables before you use them: AI can make mistakes. Keep student names out of AI prompts.</p>
+<p class="social">Follow along: <a href="https://www.youtube.com/@small.useful.things" rel="me">YouTube</a> · <a href="https://www.instagram.com/small.useful.things/" rel="me">Instagram</a> · <a href="https://www.pinterest.com/smallusefulthings/" rel="me">Pinterest</a></p>
+<p>Questions or ideas? <a href="mailto:hello@smallusefulthings.me">hello@smallusefulthings.me</a></p></footer>
+<script>document.querySelectorAll('[data-copy]').forEach(b=>{b.dataset.label=b.textContent;b.addEventListener('click',async()=>{const t=document.getElementById(b.dataset.copy).innerText;try{await navigator.clipboard.writeText(t);b.textContent='Copied!';}catch(e){b.textContent='Select and copy';}setTimeout(()=>b.textContent=b.dataset.label||'Copy prompt',2000);})});</script>
+<script>document.querySelectorAll('.filter button').forEach(b=>b.addEventListener('click',()=>{const t=b.dataset.t;document.querySelectorAll('.filter button').forEach(x=>x.classList.toggle('on',x===b));document.querySelectorAll('.card').forEach(c=>c.hidden=!!t&&!c.dataset.topics.split('|').includes(t));document.querySelectorAll('main section').forEach(sec=>sec.hidden=![...sec.querySelectorAll('.card')].some(c=>!c.hidden));}));</script>
+</body></html>
