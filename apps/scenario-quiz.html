@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>What Would You Do? Scenario Quiz</title>
+<!-- setState({ topic: 'work'|'social'|'safety', q: 0.., pick: -1|0..3, screen: 'quiz'|'done', read: -1|k, score: n }) -->
+<style>
+:root{--ink:#1F2A4D;--bg:#FFF7EA;--teal:#14A098;--coral:#FF6B5B;--sun:#FFC23D;--muted:#7a819c}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Avenir Next",Avenir,"Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow:hidden}
+#app{height:100vh;display:flex;flex-direction:column;padding:22px 34px;position:relative}
+.e{font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif}
+button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}
+h1,h2{font-family:"Arial Rounded MT Bold","Avenir Next",sans-serif}
+.top{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.tabs{display:flex;gap:10px}
+.tab{padding:8px 18px;border-radius:999px;background:#EEF0F6;font-weight:800;font-size:19px}
+.tab.sel{background:var(--ink);color:#fff}
+.dots{margin-left:auto;display:flex;gap:8px}
+.dots i{width:16px;height:16px;border-radius:50%;background:#d7dbe6}.dots i.on{background:var(--teal)}.dots i.cur{background:var(--sun)}
+.sc{display:flex;gap:22px;align-items:center;background:#fff;border-radius:28px;padding:18px 28px;box-shadow:0 6px 0 rgba(31,42,77,.07);margin-bottom:16px}
+.sc .pic{font-size:96px;line-height:1}
+.sc .k{font-size:17px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:var(--coral)}
+.sc h2{font-size:34px;line-height:1.15}
+.spk{margin-left:auto;font-size:34px;background:#EEF0F6;border-radius:50%;width:64px;height:64px;flex:none}
+.spk.on{background:var(--sun)}
+.ch{display:grid;grid-template-columns:1fr 1fr;gap:14px;flex:1}
+.c{display:flex;gap:14px;align-items:center;background:#fff;border-radius:24px;padding:12px 20px;border:5px solid transparent;box-shadow:0 6px 0 rgba(31,42,77,.07);text-align:left;transition:transform .25s}
+.c .pic{font-size:58px}.c .w{font-size:25px;font-weight:700;line-height:1.2}
+.c .L{width:40px;height:40px;border-radius:50%;background:#EEF0F6;font-weight:800;font-size:20px;display:flex;align-items:center;justify-content:center;flex:none}
+.c.good{border-color:var(--teal);background:#E9F8F5;transform:scale(1.02)}.c.good .L{background:var(--teal);color:#fff}
+.c.try{border-color:var(--coral);background:#FFF0EE}.c.dim{opacity:.45}
+.fb{position:absolute;left:34px;right:34px;bottom:22px;border-radius:24px;padding:16px 24px;display:flex;align-items:center;gap:18px;color:#fff;animation:up .4s cubic-bezier(.3,1.4,.5,1) both;box-shadow:0 14px 40px rgba(31,42,77,.2)}
+.fb.ok{background:var(--teal)}.fb.no{background:var(--coral)}
+.fb .pic{font-size:54px}.fb .t1{font-size:26px;font-weight:800}.fb .t2{font-size:20px;font-weight:600;opacity:.95}
+.fb .btn{margin-left:auto;background:#fff;color:var(--ink);font-weight:800;font-size:22px;padding:12px 26px;border-radius:999px;flex:none}
+.done{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center}
+.done .big{font-size:170px;line-height:1;animation:pop .6s cubic-bezier(.3,1.6,.5,1) both}
+.done h1{font-size:64px}.done p{font-size:30px;font-weight:700;color:var(--muted)}
+.done .btn{margin-top:14px;background:var(--teal);color:#fff;font-weight:800;font-size:28px;padding:16px 44px;border-radius:999px}
+#app.ans .ch{margin-bottom:112px}
+@keyframes up{from{opacity:0;transform:translateY(40px)}}
+@keyframes pop{from{transform:scale(0)}}
+@media (max-width:760px){.ch{grid-template-columns:1fr}.sc h2{font-size:26px}.sc .pic{font-size:64px}}
+</style></head>
+<body><div id="app"></div>
+<script>
+const VIDEO = new URLSearchParams(location.search).has('video');
+// [picture, scenario, choices [pic, words], index of best choice, why]
+const SETS = {
+  work: { name: 'At work', qs: [
+    ['📱', 'Your best friend keeps calling while you are at work.', [['📞', 'Answer and talk'], ['💬', 'Text back: "At work, call you later"'], ['🙉', 'Turn off your phone forever'], ['😠', 'Tell your boss your friend is rude']], 1, 'A quick text lets your friend know, and you get back to work.'],
+    ['⏰', 'You wake up and you are going to be late.', [['🛌', 'Stay home and say nothing'], ['📞', 'Call your boss and tell them'], ['🏃', 'Run in and hope no one sees'], ['🤒', 'Say you were sick']], 1, 'Telling your boss right away shows you are responsible.'],
+    ['❓', 'Your boss gives you a job, and you don\'t understand it.', [['🙋', 'Ask a question'], ['🤷', 'Guess and do your best'], ['🚶', 'Walk away'], ['😶', 'Do nothing and wait']], 0, 'Asking a question is a strength. Bosses like it.'],
+  ]},
+  social: { name: 'With friends', qs: [
+    ['🎮', 'A friend wants to play a different game than you.', [['🔄', 'Take turns picking'], ['😤', 'Play your game alone'], ['🗯️', 'Yell until they agree'], ['🚪', 'Go home']], 0, 'Taking turns is fair, and you both get to play.'],
+    ['🍕', 'Someone sits alone at lunch.', [['👋', 'Ask them to sit with you'], ['👀', 'Stare at them'], ['😂', 'Laugh with your friends'], ['🤐', 'Ignore them']], 0, 'A small hello can make someone\'s whole day.'],
+    ['😢', 'Your friend looks upset.', [['🙈', 'Pretend you didn\'t see'], ['🗣️', 'Tell everyone'], ['💛', 'Ask "Are you OK?"'], ['🏃', 'Run away']], 2, 'Asking shows you care. Listen to what they say.'],
+  ]},
+  safety: { name: 'Staying safe', qs: [
+    ['🚌', 'Your bus doesn\'t come.', [['🚶', 'Walk home alone'], ['📞', 'Call your safe adult'], ['🚗', 'Get a ride from a stranger'], ['😴', 'Sit and wait all day']], 1, 'Call your safe adult and wait in a safe place.'],
+    ['🔥', 'You hear the fire alarm.', [['🎒', 'Grab your stuff first'], ['🚪', 'Leave right away'], ['🙈', 'Hide under the desk'], ['📱', 'Take a video']], 1, 'Leave right away. Your stuff can be replaced.'],
+    ['💻', 'A website asks for your password.', [['🔑', 'Type it in'], ['🙋', 'Ask a trusted adult first'], ['📤', 'Send it to a friend'], ['📝', 'Post it online']], 1, 'Check with a trusted adult before you share private info.'],
+  ]},
+};
+const DEFAULT = { topic: 'work', q: 0, pick: -1, screen: 'quiz', read: -1, score: 0 };
+let S = { ...DEFAULT }, last = '';
+const L = 'ABCD';
+function render() {
+  const T = SETS[S.topic], Q = T.qs[S.q], app = document.getElementById('app');
+  const top = `<div class="top"><div class="tabs">${Object.entries(SETS).map(([k, t]) => `<button class="tab ${k === S.topic ? 'sel' : ''}" id="tab-${k}" data-act="topic" data-v="${k}">${t.name}</button>`).join('')}</div>
+    <div class="dots">${T.qs.map((_, i) => `<i class="${S.screen === 'done' || i < S.q ? 'on' : i === S.q ? 'cur' : ''}"></i>`).join('')}</div></div>`;
+  app.classList.remove('ans'); if (S.screen === 'done') { app.innerHTML = top + `<div class="done"><div class="big e">🏆</div><h1>Great thinking!</h1><p>You got ${S.score} of ${T.qs.length} on the first try.</p><button class="btn" id="again" data-act="again">Play again</button></div>`; return; }
+  const answered = S.pick >= 0, good = S.pick === Q[3]; app.classList.toggle('ans', answered);
+  app.innerHTML = top + `<div class="sc"><span class="pic e">${Q[0]}</span><div><div class="k">What would you do?</div><h2>${Q[1]}</h2></div><button class="spk e ${S.read >= 0 ? 'on' : ''}" id="read" data-act="read">🔊</button></div>
+    <div class="ch">${Q[2].map(([p, w], i) => `<button class="c ${answered && i === Q[3] && good ? 'good' : answered && i === S.pick && !good ? 'try' : answered && good ? 'dim' : ''}" id="c-${i}" data-act="pick" data-v="${i}"><span class="L">${L[i]}</span><span class="pic e">${p}</span><span class="w">${w}</span></button>`).join('')}</div>
+    ${answered ? good ? `<div class="fb ok"><span class="pic e">✅</span><div><div class="t1">Good choice!</div><div class="t2">${Q[4]}</div></div><button class="btn" id="next" data-act="next">Next ➜</button></div>`
+      : `<div class="fb no"><span class="pic e">🤔</span><div><div class="t1">Hmm, try again.</div><div class="t2">What would help the most?</div></div><button class="btn" id="retry" data-act="retry">Try again</button></div>` : ''}`;
+}
+function setState(s) { const j = JSON.stringify(s); if (j === last) return; last = j; S = { ...DEFAULT, ...JSON.parse(j) }; render(); }
+window.setState = setState;
+let firstTry = true;
+document.addEventListener('click', ev => {
+  const el = ev.target.closest('[data-act]'); if (!el || VIDEO) return;
+  const a = el.dataset.act, v = el.dataset.v, T = SETS[S.topic], s = { ...S };
+  if (a === 'topic') Object.assign(s, DEFAULT, { topic: v }), firstTry = true;
+  if (a === 'pick' && S.pick < 0) { s.pick = +v; if (+v === T.qs[S.q][3] && firstTry) s.score++; if (+v !== T.qs[S.q][3]) firstTry = false; }
+  if (a === 'retry') s.pick = -1;
+  if (a === 'next') { firstTry = true; s.pick = -1; if (S.q + 1 < T.qs.length) s.q++; else s.screen = 'done'; }
+  if (a === 'again') Object.assign(s, DEFAULT, { topic: S.topic }), firstTry = true;
+  if (a === 'read' && 'speechSynthesis' in window) { speechSynthesis.cancel(); const Q = T.qs[S.q]; [Q[1], ...Q[2].map((c, i) => L[i] + '. ' + c[1])].forEach(t => { const u = new SpeechSynthesisUtterance(t); u.rate = .85; speechSynthesis.speak(u); }); }
+  setState(s);
+});
+if (!VIDEO) setState(DEFAULT);
+</script>
+</body></html>
